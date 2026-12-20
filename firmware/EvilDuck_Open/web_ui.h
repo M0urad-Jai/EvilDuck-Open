@@ -19,14 +19,30 @@ button,input,textarea{font:inherit;color:inherit}
 button{cursor:pointer}
 :focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .mono,textarea,.nm{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
-header{position:sticky;top:0;z-index:5;background:#151515ee;border-bottom:1px solid var(--line);padding:10px 16px}
-.bar{max-width:1100px;margin:0 auto;display:flex;align-items:center;gap:14px;flex-wrap:wrap}
-.brand{font-weight:700;font-size:17px;margin-right:auto}
+header{position:fixed;inset:0 auto 0 0;width:204px;z-index:5;background:linear-gradient(180deg,#191919 0%,#151515 100%);border-right:1px solid #292929;padding:14px 10px;overflow-y:auto;transition:width .22s ease,padding .22s ease;box-shadow:8px 0 24px #00000012}
+.bar{display:flex;flex-direction:column;align-items:stretch;gap:18px}
+.brand-row{display:flex;align-items:center;justify-content:center;gap:8px;min-width:0}
+.sidebar-toggle{width:30px;height:30px;flex:none;display:inline-flex;align-items:center;justify-content:center;border:1px solid #333;border-radius:7px;background:#222;color:#ddd;font-size:17px;padding:0}
+.sidebar-toggle:hover{border-color:var(--accent);color:var(--accent)}
+.brand{display:flex;align-items:center;justify-content:flex-start;gap:9px;width:100%;min-width:0;overflow:hidden;font-weight:700;font-size:15px;letter-spacing:.035em;white-space:nowrap;padding:2px 2px 14px;border-bottom:1px solid #252525}
+.brand-mark{width:30px;height:30px;flex:none;display:grid;place-items:center;border:1px solid #333;border-radius:8px;background:#222;color:var(--accent);font-size:17px;padding:0;line-height:1;transition:background .16s ease,border-color .16s ease}.brand-mark:hover{background:#292929;color:#ff8a50}
 .brand span{color:var(--accent)}
-[role=tablist]{display:flex;gap:4px}
-.tab{background:none;border:0;border-bottom:2px solid transparent;padding:8px 12px;color:var(--mute)}
-.tab.on{color:var(--text);border-color:var(--accent)}
-main{max-width:1100px;margin:0 auto;padding:20px 16px 40px}
+[role=tablist]{display:flex;flex-direction:column;gap:5px;margin-top:2px}
+.tab{position:relative;display:flex;align-items:center;gap:11px;width:100%;min-height:39px;text-align:left;background:transparent;border:1px solid transparent;border-radius:8px;padding:9px 10px;color:#969696;font-size:13px;font-weight:500;transition:background .16s ease,color .16s ease,border-color .16s ease}
+.tab .nav-icon{width:20px;height:20px;display:grid;place-items:center;flex:none;color:currentColor}
+.tab .nav-icon svg{display:block;width:16px;height:16px;stroke:currentColor;fill:none;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+.tab:hover{background:#242424;color:#eee;border-color:#303030}
+.tab.on{color:var(--accent);background:#ff6a1f12;border-color:#ff6a1f20}.tab.on:before{content:"";position:absolute;left:-1px;top:8px;bottom:8px;width:2px;border-radius:0 3px 3px 0;background:var(--accent)}
+#cConn{align-self:flex-start;margin:4px 8px}
+body.sidebar-collapsed header{width:64px;padding-left:7px;padding-right:7px}
+body.sidebar-collapsed main{margin-left:64px}
+body.sidebar-collapsed .brand-row{justify-content:center}
+body.sidebar-collapsed .brand{width:100%;justify-content:center;gap:0;padding:0 0 12px}body.sidebar-collapsed .brand>span:last-child{display:none}body.sidebar-collapsed .brand-mark{margin:0 auto}
+body.sidebar-collapsed .tab{justify-content:center;gap:0;padding:8px 0;font-size:0;text-align:center}
+body.sidebar-collapsed .tab .nav-icon{width:22px;height:22px;margin:0 auto}body.sidebar-collapsed .tab.on:before{left:-1px}
+body.sidebar-collapsed #cConn{display:flex;align-items:center;justify-content:center;width:24px;height:24px;font-size:0;padding:0;margin:6px auto}
+body.sidebar-collapsed #cConn i{margin:0}
+main{max-width:1100px;margin:0 auto 0 204px;padding:24px 22px 40px;transition:margin-left .22s ease}
 [hidden]{display:none!important}
 .grid{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:14px}
 .card{grid-column:span 6;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:16px;min-width:0}
@@ -57,7 +73,13 @@ input,textarea{width:100%;background:#111;border:1px solid var(--line);border-ra
 input:focus,textarea:focus{border-color:var(--accent);outline:0}
 label{display:block;margin-bottom:12px}
 label>span{display:block;color:var(--mute);font-size:13px;margin-bottom:5px}
-textarea{min-height:320px;resize:vertical;font-size:13px;line-height:1.6;tab-size:2;white-space:pre}
+.editor-wrap{position:relative;background:#111;border:1px solid var(--line);border-radius:8px;overflow:hidden}
+.editor-wrap textarea{position:relative;z-index:1;display:block;min-height:320px;resize:vertical;font-size:13px;line-height:1.6;tab-size:2;white-space:pre;background:transparent;border:0;border-radius:0}
+#lineHighlight{display:none;position:absolute;z-index:0;left:0;right:0;top:9px;height:20.8px;background:#ff6a1f2b;border-left:3px solid var(--accent);pointer-events:none}
+.run-progress{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin:8px 0 10px;padding:9px 11px;border:1px solid #ff6a1f66;border-radius:8px;background:#ff6a1f12;font-size:13px}
+.run-progress[hidden]{display:none!important}
+.run-progress .line-value{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;color:var(--accent);font-weight:700}
+@media(max-width:800px){.editor-wrap textarea{min-height:240px}}
 .list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
 .item{display:flex;align-items:center;gap:8px;border:1px solid var(--line);border-radius:8px;padding:6px 6px 6px 10px}
 .item.sel{border-color:var(--accent)}
@@ -70,17 +92,18 @@ pre.log{height:340px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;m
 .toast{position:fixed;right:16px;bottom:16px;max-width:min(380px,calc(100vw - 32px));padding:11px 14px;background:var(--raised);border:1px solid var(--line);border-radius:8px;z-index:9;font-size:14px}
 .toast.bad{border-color:var(--bad)}
 footer{max-width:1100px;margin:0 auto;padding:0 16px 24px;color:var(--mute);font-size:12px}
-@media(max-width:800px){.card,.s4,.s5,.s7,.s8{grid-column:span 12}textarea{min-height:240px}}
+@media(max-width:700px){header{width:204px;padding:12px 10px}main{margin-left:204px;padding:18px 12px 32px}.card,.s4,.s5,.s7,.s8{grid-column:span 12}textarea{min-height:240px}body.sidebar-collapsed header{width:62px;padding:12px 8px}body.sidebar-collapsed main{margin-left:64px}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
 </style>
 </head>
 <body>
 <header><div class="bar">
-<div class="brand">EvilDuck<span>-</span>Open</div>
+<div class="brand-row"><div class="brand"><button class="brand-mark" id="sidebarToggle" type="button" aria-label="Collapse sidebar" aria-expanded="true" title="Collapse sidebar">▣</button><span style="color:var(--text)">EVILDUCK-<span>OPEN</span></span></div></div>
 <div role="tablist" aria-label="Sections" id="tabs">
-<button class="tab on" role="tab" id="tab-dashboard" aria-controls="p-dashboard" aria-selected="true" data-t="dashboard">Overview</button>
-<button class="tab" role="tab" id="tab-scripts" aria-controls="p-scripts" aria-selected="false" tabindex="-1" data-t="scripts">Scripts</button>
-<button class="tab" role="tab" id="tab-activity" aria-controls="p-activity" aria-selected="false" tabindex="-1" data-t="activity">Activity</button>
+<button class="tab on" role="tab" id="tab-dashboard" aria-controls="p-dashboard" aria-selected="true" data-t="dashboard"><span class="nav-icon"><svg viewBox="0 0 16 16"><rect x="1.5" y="1.5" width="5" height="5" rx="1"/><rect x="9.5" y="1.5" width="5" height="5" rx="1"/><rect x="1.5" y="9.5" width="5" height="5" rx="1"/><rect x="9.5" y="9.5" width="5" height="5" rx="1"/></svg></span>Overview</button>
+<button class="tab" role="tab" id="tab-scripts" aria-controls="p-scripts" aria-selected="false" tabindex="-1" data-t="scripts"><span class="nav-icon"><svg viewBox="0 0 16 16"><path d="m5.5 3.5-4 4 4 4M10.5 3.5l4 4-4 4M9 2.5 7 13.5"/></svg></span>Scripts</button>
+<button class="tab" role="tab" id="tab-activity" aria-controls="p-activity" aria-selected="false" tabindex="-1" data-t="activity"><span class="nav-icon"><svg viewBox="0 0 16 16"><rect x="1.5" y="1.5" width="13" height="13" rx="2"/><path d="m3.5 10 2.5-3 2.2 2 3-4 1.3 1.5"/></svg></span>Activity</button>
+<button class="tab" role="tab" id="tab-settings" aria-controls="p-settings" aria-selected="false" tabindex="-1" data-t="settings"><span class="nav-icon"><svg viewBox="0 0 16 16"><path d="M6.5 1.8h3l.5 1.7 1.4.8 1.7-.3 1.1 2-1.2 1.3v1.5l1.2 1.3-1.1 2-1.7-.3-1.4.8-.5 1.7h-3L6 12.6l-1.4-.8-1.7.3-1.1-2L3 8.8V7.3L1.8 6l1.1-2 1.7.3L6 3.5z"/><circle cx="8" cy="8" r="2"/></svg></span>Settings</button>
 </div>
 <span class="chip" id="cConn"><i></i><b>Connecting</b></span>
 </div></header>
@@ -97,13 +120,7 @@ footer{max-width:1100px;margin:0 auto;padding:0 16px 24px;color:var(--mute);font
 </dl>
 <p class="mute sm" style="margin:14px 0 0">LED: green is ready, yellow is armed, pulsing blue is running, red is an error. While a script is typing, the device cannot answer status requests.</p>
 </div>
-<div class="card s5 arm">
-<h2>Execution interlock</h2>
-<strong id="armTitle">Unknown</strong>
-<p class="mute sm" id="armText" style="margin:4px 0 14px">Waiting for the device.</p>
-<div class="row"><button class="btn primary" id="armBtn" type="button" disabled>Arm device</button><button class="btn" id="disarmBtn" type="button" disabled>Disarm</button></div>
-<p class="mute sm" style="margin:14px 0 0">Armed stays on across runs until you disarm. The physical button arms the same latch.</p>
-</div>
+<!-- Execution interlock moved to Settings -->
 <div class="card s12">
 <div class="head"><h2>Run a script</h2><button class="btn sm" id="reload1" type="button">Reload</button></div>
 <ul class="list" id="quick"><li class="empty">Loading scripts...</li></ul>
@@ -121,7 +138,8 @@ footer{max-width:1100px;margin:0 auto;padding:0 16px 24px;color:var(--mute);font
 <div class="card s8">
 <div class="head"><h2>Editor</h2><span class="mute sm" id="edState">No file open</span></div>
 <label><span>File name</span><input class="mono" id="name" maxlength="32" placeholder="my-script.txt" autocomplete="off" spellcheck="false"></label>
-<label><span>Script</span><textarea id="body" spellcheck="false" autocapitalize="off" autocomplete="off" placeholder="REM Describe what this script does&#10;DEFAULT_DELAY 100&#10;STRING Hello"></textarea></label>
+<label><span>Script</span><div class="editor-wrap"><div id="lineHighlight" aria-hidden="true"></div><textarea id="body" spellcheck="false" autocapitalize="off" autocomplete="off" placeholder="REM Describe what this script does&#10;DEFAULT_DELAY 100&#10;STRING Hello"></textarea></div></label>
+<div class="run-progress" id="runProgress" hidden aria-live="polite"><span id="runProgressText">Waiting for execution telemetry…</span><span class="line-value" id="runProgressLine"></span></div>
 <div class="meta"><span id="lint" class="ok">No script open</span><span id="count" class="mute">0 / 16384 bytes</span></div>
 <div class="row"><button class="btn" id="newBtn" type="button">New</button><button class="btn" id="uploadBtn" type="button">Upload</button><input id="uploadInput" type="file" accept=".txt,text/plain" hidden><button class="btn" id="downloadBtn" type="button">Download</button><button class="btn primary" id="saveBtn" type="button">Save</button><button class="btn" id="runBtn" type="button" disabled>Run</button></div>
 <p class="mute sm" style="margin:12px 0 0">Save with Ctrl+S. Run saves first, and needs the device armed. Run it only on a computer you own or are authorized to test.</p>
@@ -135,16 +153,37 @@ footer{max-width:1100px;margin:0 auto;padding:0 16px 24px;color:var(--mute);font
 <pre class="log" id="log" aria-live="polite"></pre>
 </div>
 </section>
+
+<section id="p-settings" role="tabpanel" aria-labelledby="tab-settings" hidden>
+<div class="grid">
+<!-- Execution interlock card moved here -->
+<div class="card s6 arm">
+<h2>Execution interlock</h2>
+<strong id="armTitle">Unknown</strong>
+<p class="mute sm" id="armText" style="margin:4px 0 14px">Waiting for the device.</p>
+<div class="row"><button class="btn primary" id="armBtn" type="button" disabled>Arm device</button><button class="btn" id="disarmBtn" type="button" disabled>Disarm</button></div>
+<p class="mute sm" style="margin:14px 0 0">Armed stays on across runs until you disarm. The physical button arms the same latch.</p>
+</div>
+<div class="card s6">
+<h2>Access point</h2>
+<label class="row" style="display:flex;align-items:flex-start;gap:10px;margin-bottom:12px">
+<input id="hideAp" type="checkbox" style="width:auto;margin-top:3px;flex:none">
+<span style="display:block;margin:0;color:var(--text);font-size:14px">Hide access point<small class="mute sm" style="display:block;margin-top:2px">Stops broadcasting the device's Wi-Fi SSID after the next reboot. You can still connect by typing the SSID manually.</small></span>
+</label>
+<div class="row"><button class="btn primary" id="saveAp" type="button">Save</button><button class="btn" id="loadAp" type="button">Reload</button></div>
+</div>
+</div>
+</section>
 </main>
 <footer>Use only on systems you own or have written permission to test.</footer>
 <div id="toast" class="toast" role="status" hidden></div>
 <script>
 'use strict';
 const $=id=>document.getElementById(id);
-const MAX=16384,NMAX=32,TABS=['dashboard','scripts','activity'];
+const MAX=16384,NMAX=32,TABS=['dashboard','scripts','activity','settings'];
 const CMDS=new Set(['REM','REM_BLOCK','END_REM','DEFAULT_DELAY','DEFAULTDELAY','STRING_DELAY','STRINGDELAY','DELAY','STRING','STRINGLN','ENTER','TAB','ESC','ESCAPE','SPACE','BACKSPACE','DELETE','CAPSLOCK','UP','DOWN','LEFT','RIGHT','HOME','END','PAGEUP','PAGEDOWN','F1','F2','F3','F4','F5','F6','F7','F8','F9','F10','F11','F12','GUI','WINDOWS','CTRL','CONTROL','ALT','SHIFT','HOLD','RELEASE','REPEAT']);
 const NUM=new Set(['DELAY','DEFAULT_DELAY','DEFAULTDELAY','STRING_DELAY','STRINGDELAY','REPEAT']);
-let scripts=[],st={online:false,armed:false,state:'unknown'},loaded='',dirty=false,busy=false,polling=false,fails=0,runUntil=0,toastT,prev='';
+let scripts=[],st={online:false,armed:false,state:'unknown'},loaded='',dirty=false,busy=false,polling=false,fails=0,runUntil=0,toastT,prev='',activeRunLine=0;
 
 function log(m){const e=$('log');e.textContent+='['+new Date().toLocaleTimeString()+'] '+m+'\n';if(e.textContent.length>20000)e.textContent=e.textContent.slice(-15000);e.scrollTop=e.scrollHeight}
 function toast(m,bad){const t=$('toast');t.textContent=m;t.className='toast'+(bad?' bad':'');t.hidden=false;clearTimeout(toastT);toastT=setTimeout(()=>{t.hidden=true},3500)}
@@ -169,10 +208,19 @@ function go(t){
 }
 function nav(t){if(location.hash==='#'+t)go(t);else location.hash=t}
 window.addEventListener('hashchange',()=>go(location.hash.slice(1)));
+
+/* ---- sidebar: closed by default ---- */
+const sidebarToggle=$('sidebarToggle');
+function setSidebarCollapsed(collapsed){document.body.classList.toggle('sidebar-collapsed',collapsed);sidebarToggle.setAttribute('aria-expanded',String(!collapsed));sidebarToggle.setAttribute('aria-label',collapsed?'Expand sidebar':'Collapse sidebar');sidebarToggle.title=collapsed?'Expand sidebar':'Collapse sidebar';sidebarToggle.textContent='▣';document.querySelectorAll('#tabs [data-t]').forEach(b=>{b.title=b.textContent.trim()})}
+sidebarToggle.addEventListener('click',()=>setSidebarCollapsed(!document.body.classList.contains('sidebar-collapsed')));
+document.querySelectorAll('#tabs [data-t]').forEach(b=>{b.title=b.textContent.trim()});
+/* Start collapsed every load */
+setSidebarCollapsed(true);
+
 $('tabs').addEventListener('click',e=>{const b=e.target.closest('[data-t]');if(b)nav(b.dataset.t)});
 $('tabs').addEventListener('keydown',e=>{
   const i=TABS.findIndex(x=>$('tab-'+x).getAttribute('aria-selected')==='true');
-  const k={ArrowRight:1,ArrowLeft:-1}[e.key];
+  const k={ArrowDown:1,ArrowUp:-1}[e.key];
   if(k){const t=TABS[(i+k+TABS.length)%TABS.length];nav(t);$('tab-'+t).focus()}
 });
 
@@ -194,6 +242,7 @@ function render(){
 }
 function apply(s){
   st=Object.assign({},s,{online:true});fails=0;
+  updateRunProgress(s);
   if(s.state!=='running')runUntil=0;
   const label=render();
   if(label!==prev){log('Device state: '+label);prev=label}
@@ -210,6 +259,33 @@ async function poll(){
     if(Date.now()<runUntil){render()}
     else if(fails>=2){if(st.online)log('Device offline: '+e.message);st.online=false;prev='Offline';render()}
   }finally{polling=false}
+}
+
+
+function updateRunProgress(s){
+  const panel=$('runProgress'),hl=$('lineHighlight');
+  const running=s.state==='running'||Date.now()<runUntil;
+  const script=String(s.currentScript||'');
+  const line=Number(s.currentLine||0);
+  const total=Number(s.totalLines||0);
+  if(!running){panel.hidden=true;hl.style.display='none';activeRunLine=0;return}
+  panel.hidden=false;
+  if(!line||line<1){
+    $('runProgressText').textContent='Script running — waiting for firmware line telemetry';
+    $('runProgressLine').textContent='Line unavailable';
+    hl.style.display='none';activeRunLine=0;return;
+  }
+  const sameScript=!script||normName($('name').value)===normName(script)||loaded===normName(script);
+  $('runProgressText').textContent=sameScript?'Currently executing':'Running '+(script||'another script')+' — open it in the editor to follow';
+  $('runProgressLine').textContent='LINE '+line+(total>0?' / '+total:'');
+  if(sameScript){activeRunLine=line;positionLineHighlight();}else{activeRunLine=0;hl.style.display='none'}
+}
+function positionLineHighlight(){
+  const e=$('body'),h=$('lineHighlight');
+  if(!activeRunLine){h.style.display='none';return}
+  const lineHeight=parseFloat(getComputedStyle(e).lineHeight)||20.8;
+  h.style.top=(9+(activeRunLine-1)*lineHeight-e.scrollTop)+'px';
+  h.style.height=lineHeight+'px';h.style.display='block';
 }
 
 /* ---- script list ---- */
@@ -336,8 +412,26 @@ async function disarm(){
   catch(e){toast('Disarm failed: '+e.message,true);log('Disarm failed: '+e.message)}
 }
 
+/* ---- access point (hide SSID) ---- */
+async function loadAp(){
+  try{
+    const d=JSON.parse(await api('/api/ap',null,4000));
+    $('hideAp').checked=!!d.hide;
+    log('Access point setting loaded: hide='+(d.hide?'on':'off'));
+  }catch(e){toast('Could not read access point setting: '+e.message,true);log('AP load failed: '+e.message)}
+}
+async function saveAp(){
+  const hide=$('hideAp').checked;
+  try{
+    await api('/api/ap',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({hide:hide})},6000);
+    log('Access point hide '+(hide?'enabled':'disabled'));
+    toast(hide?'Access point will be hidden after reboot':'Access point will be visible after reboot');
+  }catch(e){toast('Could not save access point setting: '+e.message,true);log('AP save failed: '+e.message)}
+}
+
 /* ---- wiring ---- */
 $('armBtn').onclick=once(arm);$('disarmBtn').onclick=once(disarm);
+$('saveAp').onclick=once(saveAp);$('loadAp').onclick=once(loadAp);
 $('saveBtn').onclick=once(saveScript);$('runBtn').onclick=once(runScript);
 $('uploadBtn').onclick=()=>$('uploadInput').click();
 $('uploadInput').onchange=e=>{const f=e.target.files&&e.target.files[0];e.target.value='';if(f)once(uploadFile)(f)};
@@ -345,7 +439,8 @@ $('downloadBtn').onclick=downloadScript;
 $('reload1').onclick=$('reload2').onclick=loadList;
 $('filter').oninput=renderLists;
 $('body').oninput=()=>{setDirty(true);lintNow()};
-$('name').oninput=()=>render();
+$('body').onscroll=positionLineHighlight;
+$('name').oninput=()=>{render();if(activeRunLine)positionLineHighlight()};
 $('newBtn').onclick=()=>{
   if(dirty&&!confirm('Discard unsaved changes in the editor?'))return;
   $('name').value='new-script.txt';$('body').value='REM Describe what this script does\nDEFAULT_DELAY 100\n';
@@ -365,6 +460,7 @@ document.addEventListener('visibilitychange',()=>{if(!document.hidden)poll()});
 go(location.hash.slice(1));
 log('Control panel ready.');
 loadList();poll();setInterval(poll,3000);
+loadAp();
 </script>
 </body>
 </html>

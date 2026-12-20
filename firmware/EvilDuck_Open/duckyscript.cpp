@@ -69,6 +69,14 @@ int DuckyScript::keycodeForName(const String &nameIn) {
   return -1;
 }
 
+void DuckyScript::interruptibleDelay(uint32_t ms) {
+  uint32_t start = millis();
+  while (!aborted() && (millis() - start) < ms) {
+    uint32_t remaining = ms - (millis() - start);
+    delay(remaining > 20 ? 20 : remaining);
+  }
+}
+
 void DuckyScript::pressCombo(const std::vector<int> &modifiers, int key) {
   for (int m : modifiers) {
     if (m > 0) _kbd.press(m);
@@ -133,8 +141,9 @@ void DuckyScript::typeString(const String &text) {
     return;
   }
   for (size_t i = 0; i < text.length(); i++) {
+    if (aborted()) return;
     _kbd.write((uint8_t) text[i]);  // press() + release() for one character
-    delay(_stringDelayMs);
+    interruptibleDelay(_stringDelayMs);
   }
 }
 
@@ -155,7 +164,7 @@ bool DuckyScript::execCommand(const String &cmdIn, const String &argIn) {
     return true;
   }
   if (cmd == "DELAY") {
-    delay((uint32_t) arg.toInt());
+    interruptibleDelay((uint32_t) arg.toInt());
     return true;
   }
   if (cmd == "STRING") {
@@ -212,6 +221,12 @@ bool DuckyScript::execCommand(const String &cmdIn, const String &argIn) {
   // Anything still held is released automatically when the script ends
   // (run() always calls releaseAll()), so a forgotten RELEASE can't leave
   // the target's keyboard stuck.
+  // Caveat: USBHIDKeyboard::print()/write() manage Shift per character for
+  // any text that itself needs it (an uppercase letter, a symbol). Typing
+  // such a character under a manual HOLD SHIFT releases Shift again right
+  // after that one character - so HOLD SHIFT only behaves as expected for
+  // STRING text made of characters that don't already need Shift on their
+  // own (e.g. lowercase letters, digits).
   if (cmd == "HOLD" || cmd == "RELEASE") {
     if (arg.length() == 0) {
       _lastError = cmd + " needs a key name";
@@ -230,6 +245,11 @@ bool DuckyScript::execCommand(const String &cmdIn, const String &argIn) {
   if (cmd == "REPEAT") {
     int n = arg.toInt();
     for (int i = 0; i < n; i++) {
+      // REPEAT's iterations don't pass back through run()'s per-line loop,
+      // so a long/undelayed REPEAT needs its own abort check to stay
+      // stoppable. run() classifies the resulting failure as STOPPED vs
+      // ERROR by re-checking aborted() itself.
+      if (aborted()) return false;
       if (!execLine(_lastCommandLine)) return false;
     }
     return true;
@@ -259,13 +279,39 @@ bool DuckyScript::run(const String &script) {
   _lastError = "";
   _defaultDelayMs = DEFAULT_KEY_DELAY_MS;
   _stringDelayMs = 0;
+  _currentLine = 0;
+  // Clear any abort request left over from a previous, already-finished
+  // run, so a stale "stop" can never cancel the NEXT script before it
+  // even starts.
+  if (_abortFlag) *_abortFlag = false;
+
+  // Count lines up front so progress can be reported as "line N of M".
+  int totalLines = 1;
+  for (unsigned int i = 0; i < script.length(); i++) {
+    if (script[i] == '\n') totalLines++;
+  }
+  _totalLines = totalLines;
 
   // REM_BLOCK / END_REM delimit a multi-line comment: every line between
   // them is skipped verbatim, without needing its own REM prefix.
   bool inRemBlock = false;
 
   int start = 0;
+  int lineNo = 0;
   while (start <= (int) script.length()) {
+    lineNo++;
+    _currentLine = lineNo;
+
+    // Checked before every line: this is the main way a script gets
+    // cancelled. DELAY/STRING_DELAY also return early on abort (see
+    // interruptibleDelay) so this check is reached promptly instead of
+    // waiting out whatever the script is currently doing.
+    if (aborted()) {
+      _state = DuckyState::STOPPED;
+      _kbd.releaseAll();
+      return false;
+    }
+
     int nl = script.indexOf('\n', start);
     String line = (nl < 0) ? script.substring(start) : script.substring(start, nl);
     // strip trailing \r for CRLF-saved files
@@ -282,8 +328,10 @@ bool DuckyScript::run(const String &script) {
     } else if (upperTrimmed == "REM_BLOCK") {
       inRemBlock = true;
     } else if (!execLine(line)) {
-      _state = DuckyState::ERROR;
       _kbd.releaseAll();
+      // A command (e.g. REPEAT) can also fail because it was aborted
+      // mid-way, not because of a real syntax/parse error.
+      _state = aborted() ? DuckyState::STOPPED : DuckyState::ERROR;
       return false;
     }
 

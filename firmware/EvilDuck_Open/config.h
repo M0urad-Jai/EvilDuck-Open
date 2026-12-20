@@ -9,6 +9,10 @@
 #define AP_PASSWORD     "change-me-please"   // >= 8 chars required by WiFi spec
 #define AP_CHANNEL      6
 #define AP_MAX_CLIENTS  2
+// If true, the network name isn't broadcast: devices must have it typed in
+// manually to connect, rather than picking it from a Wi-Fi scan list.
+// Toggleable at runtime too, from the Device card in the web control panel.
+#define AP_HIDDEN_DEFAULT false
 
 // ---- Status LED (WS2812 / NeoPixel), set LED_PIN to -1 to disable ----
 #define LED_PIN         48

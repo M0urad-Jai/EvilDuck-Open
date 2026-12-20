@@ -26,6 +26,7 @@
 #include "config.h"
 #include "duckyscript.h"
 #include "web_ui.h"
+#include "default_scripts.h"
 
 USBHIDKeyboard   Keyboard;
 WebServer        server(80);
@@ -40,6 +41,16 @@ String   armSource = "none";
 volatile uint8_t ledMode = 0; // 0 ready, 1 running, 2 error, 3 armed
 bool     lastButtonReading = HIGH;
 uint32_t lastButtonChangeMs = 0;
+bool     apHidden = AP_HIDDEN_DEFAULT;
+
+// --- Script execution task ---
+// The interpreter runs in its own FreeRTOS task instead of blocking inside
+// the HTTP handler, so the web server keeps answering requests (including
+// /api/stop and /api/status) while a script is typing.
+volatile bool stopRequested = false;     // polled by DuckyScript::run() via setAbortFlag()
+String        pendingScript;             // script text handed to the task
+String        runningScriptName = "";    // file name shown while/just after running
+TaskHandle_t  duckyTaskHandle = nullptr;
 
 // ---------------------------------------------------------------------------
 // LED state engine. A dedicated task keeps the blue running pulse alive while
@@ -89,6 +100,30 @@ String sanitizeName(const String &nameIn) {
   name.trim();
   if (name.length() == 0) name = "payload.txt";
   return "/" + name;
+}
+
+// Writes the built-in demo scripts (see default_scripts.h) the very first
+// time storage comes up blank, guarded by a marker file so it only ever
+// happens once - editing or deleting a demo later is never undone by a
+// reboot or a reflash that doesn't also erase the filesystem.
+void seedDefaultScripts() {
+  const char *marker = "/.initialized";
+  if (FS_IMPL.exists(marker)) return;
+
+  for (size_t i = 0; i < DEFAULT_SCRIPT_COUNT; i++) {
+    String path = sanitizeName(DEFAULT_SCRIPTS[i].name);
+    if (FS_IMPL.exists(path)) continue;  // don't clobber a same-named user file
+    File f = FS_IMPL.open(path, "w");
+    if (!f) {
+      Serial.printf("Could not seed %s\n", DEFAULT_SCRIPTS[i].name);
+      continue;
+    }
+    f.print(DEFAULT_SCRIPTS[i].content);
+    f.close();
+  }
+
+  File m = FS_IMPL.open(marker, "w");
+  if (m) { m.print("1"); m.close(); }
 }
 
 void listPayloads(WebServer &srv) {
@@ -193,6 +228,24 @@ void handleApiDisarm() {
   server.send(200, "text/plain", "disarmed");
 }
 
+// Runs on its own task (see handleApiRun) so the interpreter's blocking
+// delay()s never stall server.handleClient() in loop(). Only one of these
+// ever runs at a time - handleApiRun() refuses a new /api/run while one is
+// already active.
+void duckyRunTask(void *parameter) {
+  bool ok = ducky.run(pendingScript);
+  // Authorization remains latched after execution. Disarm explicitly in the
+  // UI or press the physical button only to arm; it never silently re-locks.
+  updateLedFromState();
+  if (!ok && ducky.state() == DuckyState::ERROR) {
+    Serial.printf("Payload error: %s\n", ducky.lastError().c_str());
+  } else if (!ok && ducky.state() == DuckyState::STOPPED) {
+    Serial.printf("Payload stopped at line %d of %s\n", ducky.currentLine(), runningScriptName.c_str());
+  }
+  duckyTaskHandle = nullptr;
+  vTaskDelete(nullptr);
+}
+
 void handleApiRun() {
   if (!server.hasArg("name")) { server.send(400, "text/plain", "missing name"); return; }
 
@@ -203,24 +256,48 @@ void handleApiRun() {
   }
 #endif
 
+  if (ducky.state() == DuckyState::RUNNING) {
+    server.send(409, "text/plain", "a script is already running - stop it first");
+    return;
+  }
+
   String path = sanitizeName(server.arg("name"));
   if (!FS_IMPL.exists(path)) { server.send(404, "text/plain", "not found"); return; }
   File f = FS_IMPL.open(path, "r");
-  String script = f.readString();
+  pendingScript = f.readString();
   f.close();
+
+  runningScriptName = path.startsWith("/") ? path.substring(1) : path;
+  stopRequested = false;
 
   server.send(200, "text/plain", "running");
 #if LED_PIN >= 0
-  ledMode = 1; // start pulse before entering the blocking interpreter
+  ledMode = 1; // start pulse before the task takes over
 #endif
 
-  bool ok = ducky.run(script);  // blocking; keeps the web request/response simple
-  // Authorization remains latched after execution. Disarm explicitly in the UI
-  // or press the physical button only to arm; it never silently re-locks.
-  updateLedFromState();
-  if (!ok) {
-    Serial.printf("Payload error: %s\n", ducky.lastError().c_str());
+  xTaskCreatePinnedToCore(duckyRunTask, "DuckyRun", 8192, nullptr, 1, &duckyTaskHandle, 0);
+}
+
+void handleApiStop() {
+  if (ducky.state() != DuckyState::RUNNING) {
+    server.send(409, "text/plain", "no script is running");
+    return;
   }
+  stopRequested = true;
+  server.send(200, "text/plain", "stopping");
+}
+
+void handleApiWifiHidden() {
+  if (!server.hasArg("hidden")) { server.send(400, "text/plain", "missing hidden"); return; }
+  String v = server.arg("hidden");
+  bool want = v == "1" || v.equalsIgnoreCase("true");
+  if (want == apHidden) { server.send(200, "text/plain", apHidden ? "hidden" : "visible"); return; }
+  apHidden = want;
+  // Re-applies the AP configuration with the new visibility. Stations
+  // already associated are not disconnected by this - hiding/showing only
+  // changes whether the name appears in a Wi-Fi scan for NEW connections.
+  WiFi.softAP(AP_SSID, AP_PASSWORD, AP_CHANNEL, apHidden, AP_MAX_CLIENTS);
+  server.send(200, "text/plain", apHidden ? "hidden" : "visible");
 }
 
 void handleApiStatus() {
@@ -229,13 +306,16 @@ void handleApiStatus() {
     case DuckyState::RUNNING: stateName = "running"; break;
     case DuckyState::DONE:    stateName = armed ? "armed" : "ready"; break;
     case DuckyState::ERROR:   stateName = "error";   break;
+    case DuckyState::STOPPED: stateName = "stopped"; break;
     default:                  stateName = armed ? "armed" : "ready";
   }
   uint32_t fsFree = (uint32_t)(FS_IMPL.totalBytes() - FS_IMPL.usedBytes());
   String json = String("{\"state\":\"") + stateName + "\",\"armed\":" + (armed ? "true" : "false") +
-                ",\"armSource\":\"" + armSource + "\",\"ssid\":\"" + AP_SSID + "\",\"ip\":\"" +
-                WiFi.softAPIP().toString() + "\",\"uptime\":" + String((uint32_t)(millis() / 1000)) +
-                ",\"fsFree\":" + String(fsFree) + "}";
+                ",\"armSource\":\"" + armSource + "\",\"ssid\":\"" + AP_SSID + "\",\"apHidden\":" +
+                (apHidden ? "true" : "false") + ",\"ip\":\"" + WiFi.softAPIP().toString() +
+                "\",\"uptime\":" + String((uint32_t)(millis() / 1000)) + ",\"fsFree\":" + String(fsFree) +
+                ",\"runningScript\":\"" + runningScriptName + "\",\"currentLine\":" + String(ducky.currentLine()) +
+                ",\"totalLines\":" + String(ducky.totalLines()) + "}";
   server.send(200, "application/json", json);
 }
 
@@ -264,6 +344,10 @@ void setup() {
   Keyboard.begin(KEYBOARD_LAYOUT);
   USB.begin();
 
+  // Lets DuckyScript::run() be cancelled mid-script from handleApiStop(),
+  // which runs in a different task than the interpreter itself.
+  ducky.setAbortFlag(&stopRequested);
+
   // --- Storage ---
 #if USE_SD
   SPI.begin(SD_SCK_PIN, SD_MISO_PIN, SD_MOSI_PIN, SD_CS_PIN);
@@ -275,12 +359,13 @@ void setup() {
     Serial.println("LittleFS mount failed");
   }
 #endif
+  seedDefaultScripts();
 
   // --- WiFi access point ---
   WiFi.mode(WIFI_AP);
-  WiFi.softAP(AP_SSID, AP_PASSWORD, AP_CHANNEL, false, AP_MAX_CLIENTS);
-  Serial.printf("AP '%s' started, control panel at http://%s/\n",
-                AP_SSID, WiFi.softAPIP().toString().c_str());
+  WiFi.softAP(AP_SSID, AP_PASSWORD, AP_CHANNEL, apHidden, AP_MAX_CLIENTS);
+  Serial.printf("AP '%s' started (%s), control panel at http://%s/\n",
+                AP_SSID, apHidden ? "hidden" : "visible", WiFi.softAPIP().toString().c_str());
 
   // --- Web routes ---
   server.on("/", HTTP_GET, handleRoot);
@@ -290,8 +375,10 @@ void setup() {
   server.on("/api/save", HTTP_POST, handleApiSave);
   server.on("/api/delete", HTTP_POST, handleApiDelete);
   server.on("/api/run", HTTP_POST, handleApiRun);
+  server.on("/api/stop", HTTP_POST, handleApiStop);
   server.on("/api/arm", HTTP_POST, handleApiArm);
   server.on("/api/disarm", HTTP_POST, handleApiDisarm);
+  server.on("/api/wifi/hidden", HTTP_POST, handleApiWifiHidden);
   server.on("/api/status", HTTP_GET, handleApiStatus);
   server.begin();
 

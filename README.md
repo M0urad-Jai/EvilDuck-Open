@@ -42,9 +42,11 @@ automation only.**
 | **USB HID keystroke injection** | The ESP32-S3's native USB peripheral (via TinyUSB) emulates a standard USB keyboard, so the target machine sees "just a keyboard." |
 | **DuckyScript-style interpreter** | A small on-device parser understands a subset of the well-known DuckyScript command set (`STRING`, `DELAY`, `GUI`, `CTRL`, `ALT`, `ENTER`, arrow keys, `REPEAT`, etc). |
 | **WiFi control panel** | On boot the board starts its own WiFi access point and a small web UI (no app, no internet needed) for uploading, editing, selecting, and triggering payload scripts. |
-| **Persistent payload storage** | Scripts are stored in onboard flash (LittleFS) or optionally on an SD card, as plain `.txt` files. |
+| **Persistent payload storage** | Scripts are stored in onboard flash (LittleFS) or optionally on an SD card, as plain `.txt` files. A small library of benign demo scripts is written automatically the first time storage comes up blank - no separate filesystem-image upload needed (see `default_scripts.h`). |
 | **Status LED** | A single addressable WS2812 LED shows state (idle / armed / running / error) in different colors. |
 | **Optional arm switch** | A physical button (recommended) must be pressed before any payload executes, as a safety interlock against accidental/unauthorized triggering. |
+| **Stoppable, non-blocking execution** | Scripts run on their own task, so the web UI stays responsive mid-script: it shows the running script and current line live, and a **Stop** button cancels it within a line or two. |
+| **Hideable WiFi network** | The control-panel SSID can be hidden from normal WiFi scans, toggleable from the Device card or at compile time in `config.h`. |
 
 ---
 
@@ -75,7 +77,11 @@ See [`docs/WIRING.md`](docs/WIRING.md) for pinout and wiring notes.
 5. Edit `config.h`:
    - Set `AP_SSID` / `AP_PASSWORD` for the control-panel WiFi network.
    - Set `ARM_BUTTON_PIN`, `LED_PIN`, and `USE_SD` to match your wiring.
-6. Flash it.
+   - Set `AP_HIDDEN_DEFAULT` to `true` if you want the network name hidden from WiFi scans
+     by default (this can also be toggled later from the web panel).
+6. Flash it. The first boot on blank storage writes a small library of demo scripts
+   (`default_scripts.h`) so there's something to try immediately - no separate filesystem-image
+   upload step required. Editing or deleting them later is never undone by a reboot or reflash.
 
 ## Using it
 
@@ -87,6 +93,10 @@ See [`docs/WIRING.md`](docs/WIRING.md) for pinout and wiring notes.
    until you explicitly select **Disarm** in the web panel.
 5. Watch the status LED: green = ready/disarmed, pulsing blue = running, red = error,
    yellow = armed. The running pulse is maintained by a separate LED task.
+6. While a script is running, a "Running now" card appears showing the script name, the
+   current line out of the total, and a progress bar - live, updated a few times a second.
+   A **Stop** button there (and in place of Run on the Scripts tab) cancels the script within
+   a line or two; anything still held down is released automatically.
 
 The web arm control sets the firmware interlock state; it does not electrically actuate the
 physical GPIO switch. Keep the access-point credentials private: anyone connected to the AP
@@ -115,10 +125,23 @@ RELEASE <key>              Releases a key/modifier held by HOLD
 REPEAT <n>                 Repeats the previous command n extra times
 ```
 
+**HOLD SHIFT caveat:** this behaves as expected for `STRING` text made only of characters
+that don't already need Shift on their own (lowercase letters, digits). Typing a character
+that does need Shift (an uppercase letter, a symbol) releases Shift again right after that
+one character, because the underlying keyboard library manages Shift per character for
+those. See `demo_feature_tour.txt` (shipped by default) for a working example.
+
+A running script can be cancelled mid-execution with the **Stop** button (shown in place of
+Run while something is running, and in the "Running now" dashboard card). Anything still
+held down (from `HOLD`, or mid-combo) is released automatically when a script stops, ends,
+or errors out.
+
 Scripts can also be uploaded from, or downloaded to, your computer as plain
 `.txt` files from the **Scripts** tab of the web control panel (Upload /
 Download buttons next to Save), in addition to editing them in the built-in
-browser editor.
+browser editor. A small library of demo scripts (including a tour of the
+features above) is written to storage automatically the first time it boots
+on blank flash - see `default_scripts.h` to change what ships.
 
 Example payload (`payloads/demo_hello_notepad.txt`):
 
