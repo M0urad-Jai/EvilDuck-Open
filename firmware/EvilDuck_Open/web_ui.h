@@ -123,7 +123,7 @@ footer{max-width:1100px;margin:0 auto;padding:0 16px 24px;color:var(--mute);font
 <label><span>File name</span><input class="mono" id="name" maxlength="32" placeholder="my-script.txt" autocomplete="off" spellcheck="false"></label>
 <label><span>Script</span><textarea id="body" spellcheck="false" autocapitalize="off" autocomplete="off" placeholder="REM Describe what this script does&#10;DEFAULT_DELAY 100&#10;STRING Hello"></textarea></label>
 <div class="meta"><span id="lint" class="ok">No script open</span><span id="count" class="mute">0 / 16384 bytes</span></div>
-<div class="row"><button class="btn" id="newBtn" type="button">New</button><button class="btn primary" id="saveBtn" type="button">Save</button><button class="btn" id="runBtn" type="button" disabled>Run</button></div>
+<div class="row"><button class="btn" id="newBtn" type="button">New</button><button class="btn" id="uploadBtn" type="button">Upload</button><input id="uploadInput" type="file" accept=".txt,text/plain" hidden><button class="btn" id="downloadBtn" type="button">Download</button><button class="btn primary" id="saveBtn" type="button">Save</button><button class="btn" id="runBtn" type="button" disabled>Run</button></div>
 <p class="mute sm" style="margin:12px 0 0">Save with Ctrl+S. Run saves first, and needs the device armed. Run it only on a computer you own or are authorized to test.</p>
 </div>
 </div>
@@ -142,8 +142,8 @@ footer{max-width:1100px;margin:0 auto;padding:0 16px 24px;color:var(--mute);font
 'use strict';
 const $=id=>document.getElementById(id);
 const MAX=16384,NMAX=32,TABS=['dashboard','scripts','activity'];
-const CMDS=new Set(['REM','DEFAULT_DELAY','DEFAULTDELAY','DELAY','STRING','STRINGLN','ENTER','TAB','ESC','ESCAPE','SPACE','BACKSPACE','CAPSLOCK','UP','DOWN','LEFT','RIGHT','GUI','WINDOWS','CTRL','CONTROL','ALT','SHIFT','REPEAT']);
-const NUM=new Set(['DELAY','DEFAULT_DELAY','DEFAULTDELAY','REPEAT']);
+const CMDS=new Set(['REM','REM_BLOCK','END_REM','DEFAULT_DELAY','DEFAULTDELAY','STRING_DELAY','STRINGDELAY','DELAY','STRING','STRINGLN','ENTER','TAB','ESC','ESCAPE','SPACE','BACKSPACE','DELETE','CAPSLOCK','UP','DOWN','LEFT','RIGHT','HOME','END','PAGEUP','PAGEDOWN','F1','F2','F3','F4','F5','F6','F7','F8','F9','F10','F11','F12','GUI','WINDOWS','CTRL','CONTROL','ALT','SHIFT','HOLD','RELEASE','REPEAT']);
+const NUM=new Set(['DELAY','DEFAULT_DELAY','DEFAULTDELAY','STRING_DELAY','STRINGDELAY','REPEAT']);
 let scripts=[],st={online:false,armed:false,state:'unknown'},loaded='',dirty=false,busy=false,polling=false,fails=0,runUntil=0,toastT,prev='';
 
 function log(m){const e=$('log');e.textContent+='['+new Date().toLocaleTimeString()+'] '+m+'\n';if(e.textContent.length>20000)e.textContent=e.textContent.slice(-15000);e.scrollTop=e.scrollHeight}
@@ -237,10 +237,14 @@ async function loadList(){
 
 /* ---- editor ---- */
 function lint(t){
-  const out=[];
+  const out=[];let inBlock=false;
   t.split('\n').forEach((raw,i)=>{
-    const l=raw.trim();if(!l)return;
-    const m=l.match(/^(\S+)\s*(.*)$/),c=m[1].toUpperCase(),a=m[2].trim(),p='Line '+(i+1)+': ';
+    const l=raw.trim(),p='Line '+(i+1)+': ';
+    const u=l.toUpperCase();
+    if(inBlock){if(u==='END_REM')inBlock=false;return}
+    if(u==='REM_BLOCK'){inBlock=true;return}
+    if(!l)return;
+    const m=l.match(/^(\S+)\s*(.*)$/),c=m[1].toUpperCase(),a=m[2].trim();
     if(!CMDS.has(c)){out.push(p+'unknown command '+m[1]);return}
     if(NUM.has(c)&&!/^\d+$/.test(a))out.push(p+c+' needs a whole number');
     if(c==='STRING'&&!a)out.push(p+'STRING has no text');
@@ -274,6 +278,31 @@ async function saveScript(){
     await api('/api/save?name='+encodeURIComponent(n),{method:'POST',headers:{'Content-Type':'text/plain'},body:body});
     $('name').value=n;loaded=n;setDirty(false);log('Saved '+n);toast('Saved '+n);await loadList();return true;
   }catch(e){toast('Save failed: '+e.message,true);log('Save failed ('+n+'): '+e.message);return false}
+}
+function readFileAsText(file){
+  return new Promise((resolve,reject)=>{
+    const r=new FileReader();
+    r.onload=()=>resolve(String(r.result));
+    r.onerror=()=>reject(r.error||new Error('Could not read the file'));
+    r.readAsText(file);
+  });
+}
+async function uploadFile(file){
+  if(dirty&&!confirm('Discard unsaved changes in the editor?'))return;
+  try{
+    const text=await readFileAsText(file);
+    if(bytes(text)>MAX){toast('File is over the '+MAX+' byte limit.',true);return}
+    $('name').value=file.name;$('body').value=text;loaded='';setDirty(true);lintNow();
+    await saveScript();
+  }catch(e){toast('Upload failed: '+e.message,true);log('Upload failed: '+e.message)}
+}
+function downloadScript(){
+  const n=loaded||normName($('name').value);
+  if(!n){toast('Open or save a script first.',true);return}
+  const a=document.createElement('a');
+  a.href='/api/download?name='+encodeURIComponent(n);a.download=n;
+  document.body.appendChild(a);a.click();a.remove();
+  log('Downloaded '+n);
 }
 async function delScript(n){
   if(!confirm('Delete '+n+' from the device?'))return;
@@ -310,6 +339,9 @@ async function disarm(){
 /* ---- wiring ---- */
 $('armBtn').onclick=once(arm);$('disarmBtn').onclick=once(disarm);
 $('saveBtn').onclick=once(saveScript);$('runBtn').onclick=once(runScript);
+$('uploadBtn').onclick=()=>$('uploadInput').click();
+$('uploadInput').onchange=e=>{const f=e.target.files&&e.target.files[0];e.target.value='';if(f)once(uploadFile)(f)};
+$('downloadBtn').onclick=downloadScript;
 $('reload1').onclick=$('reload2').onclick=loadList;
 $('filter').oninput=renderLists;
 $('body').oninput=()=>{setDirty(true);lintNow()};

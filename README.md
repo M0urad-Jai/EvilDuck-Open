@@ -96,18 +96,29 @@ can reach the control API in this build.
 
 ```
 REM <comment>              Comment, ignored
-DEFAULT_DELAY <ms>         Delay applied between every subsequent keystroke
+REM_BLOCK ... END_REM       Multi-line comment; every line in between is ignored
+DEFAULT_DELAY <ms>         Delay applied after every subsequent command (alias: DEFAULTDELAY)
+STRING_DELAY <ms>          Delay between characters while typing STRING/STRINGLN (alias: STRINGDELAY)
 DELAY <ms>                 One-off pause
 STRING <text>              Types the given text literally
 STRINGLN <text>            Types the text, then presses Enter
-ENTER / TAB / ESC / SPACE / BACKSPACE / CAPSLOCK
-UP / DOWN / LEFT / RIGHT   Arrow keys
-GUI [key]  (aka WINDOWS)   Windows/Cmd key, optionally combined with another key
-CTRL [key]
-ALT [key]
-SHIFT [key]
+ENTER / TAB / ESC / SPACE / BACKSPACE / DELETE / CAPSLOCK
+UP / DOWN / LEFT / RIGHT / HOME / END / PAGEUP / PAGEDOWN
+F1 ... F12                 Function keys, usable standalone or in a combo below
+GUI [combo...] [key]  (aka WINDOWS)
+CTRL [combo...] [key]      (aka CONTROL)
+ALT [combo...] [key]
+SHIFT [combo...] [key]     Any number of modifiers before the final key, e.g.
+                           CTRL SHIFT ESC, CTRL ALT DELETE, or ALT SHIFT alone
+HOLD <key>                 Presses and holds a key/modifier without releasing it
+RELEASE <key>              Releases a key/modifier held by HOLD
 REPEAT <n>                 Repeats the previous command n extra times
 ```
+
+Scripts can also be uploaded from, or downloaded to, your computer as plain
+`.txt` files from the **Scripts** tab of the web control panel (Upload /
+Download buttons next to Save), in addition to editing them in the built-in
+browser editor.
 
 Example payload (`payloads/demo_hello_notepad.txt`):
 

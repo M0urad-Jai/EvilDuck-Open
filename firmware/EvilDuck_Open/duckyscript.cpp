@@ -17,6 +17,17 @@ static String upperFirstWord(const String &line, String *rest) {
   return w;
 }
 
+// Recognizes a modifier keyword (CTRL/CONTROL, SHIFT, ALT, GUI/WINDOWS) and
+// returns its USB HID modifier keycode, or 0 if upperWord isn't one.
+// upperWord must already be upper-cased by the caller.
+static int modifierKeycodeForWord(const String &upperWord) {
+  if (upperWord == "CTRL" || upperWord == "CONTROL") return KEY_LEFT_CTRL;
+  if (upperWord == "SHIFT")                          return KEY_LEFT_SHIFT;
+  if (upperWord == "ALT")                             return KEY_LEFT_ALT;
+  if (upperWord == "GUI" || upperWord == "WINDOWS")   return KEY_LEFT_GUI;
+  return 0;
+}
+
 int DuckyScript::keycodeForName(const String &nameIn) {
   String orig = nameIn;
   orig.trim();
@@ -49,19 +60,82 @@ int DuckyScript::keycodeForName(const String &nameIn) {
   if (name == "F10") return KEY_F10;
   if (name == "F11") return KEY_F11;
   if (name == "F12") return KEY_F12;
+  // A modifier keyword used on its own, e.g. as the target of HOLD/RELEASE.
+  int modKey = modifierKeycodeForWord(name);
+  if (modKey) return modKey;
   // Single printable character, e.g. "r" in "GUI r".
   // Use the ORIGINAL case: an uppercase 'R' would add Shift.
   if (orig.length() == 1) return orig[0];
   return -1;
 }
 
-void DuckyScript::pressCombo(std::initializer_list<int> modifiers, int key) {
+void DuckyScript::pressCombo(const std::vector<int> &modifiers, int key) {
   for (int m : modifiers) {
     if (m > 0) _kbd.press(m);
   }
   if (key > 0) _kbd.press(key);
   delay(20);
   _kbd.releaseAll();
+}
+
+// Shared handler for GUI/WINDOWS, CTRL/CONTROL, ALT and SHIFT. Supports any
+// number of modifiers chained before the final key, e.g.:
+//   GUI r             -> Win+R
+//   CTRL SHIFT ESC    -> Ctrl+Shift+Esc (Task Manager)
+//   CTRL ALT DELETE   -> Ctrl+Alt+Delete
+//   ALT SHIFT         -> Alt+Shift held and released, with no extra key
+bool DuckyScript::execModifierCombo(const String &firstCmd, const String &argIn) {
+  std::vector<int> mods;
+  mods.push_back(modifierKeycodeForWord(firstCmd));
+
+  String keyToken;   // original case preserved, e.g. "r" stays lowercase
+  bool haveKey = false;
+
+  String remaining = argIn;
+  remaining.trim();
+  while (remaining.length() > 0) {
+    int sp = remaining.indexOf(' ');
+    String token = (sp < 0) ? remaining : remaining.substring(0, sp);
+    remaining = (sp < 0) ? "" : remaining.substring(sp + 1);
+    remaining.trim();
+    token.trim();
+    if (token.length() == 0) continue;
+
+    String upperToken = token;
+    upperToken.toUpperCase();
+    int modKey = modifierKeycodeForWord(upperToken);
+    if (modKey != 0) {
+      mods.push_back(modKey);
+    } else if (!haveKey) {
+      keyToken = token;
+      haveKey = true;
+    } else {
+      _lastError = "Too many keys in modifier combo: " + argIn;
+      return false;
+    }
+  }
+
+  int k = haveKey ? keycodeForName(keyToken) : -1;
+  if (haveKey && k == -1) {
+    _lastError = "Unknown key in modifier combo: " + keyToken;
+    return false;
+  }
+  pressCombo(mods, k);
+  return true;
+}
+
+// Types text one character at a time with a delay between keystrokes when
+// STRING_DELAY/STRINGDELAY has been set; otherwise falls back to the fast
+// whole-string print() path (no per-character delay).
+void DuckyScript::typeString(const String &text) {
+  if (_stringDelayMs == 0) {
+    _kbd.print(text);
+    return;
+  }
+  for (size_t i = 0; i < text.length(); i++) {
+    _kbd.write((uint8_t) text[i]);  // press() + release() for one character
+    delay(_stringDelayMs);
+  }
 }
 
 bool DuckyScript::execCommand(const String &cmdIn, const String &argIn) {
@@ -76,17 +150,21 @@ bool DuckyScript::execCommand(const String &cmdIn, const String &argIn) {
     _defaultDelayMs = (uint32_t) arg.toInt();
     return true;
   }
+  if (cmd == "STRING_DELAY" || cmd == "STRINGDELAY") {
+    _stringDelayMs = (uint32_t) arg.toInt();
+    return true;
+  }
   if (cmd == "DELAY") {
     delay((uint32_t) arg.toInt());
     return true;
   }
   if (cmd == "STRING") {
-    _kbd.print(arg);
+    typeString(arg);
     if (_defaultDelayMs) delay(_defaultDelayMs);
     return true;
   }
   if (cmd == "STRINGLN") {
-    _kbd.print(arg);
+    typeString(arg);
     _kbd.press(KEY_RETURN);
     delay(10);
     _kbd.releaseAll();
@@ -98,32 +176,57 @@ bool DuckyScript::execCommand(const String &cmdIn, const String &argIn) {
   if (cmd == "ESC" || cmd == "ESCAPE") { pressCombo({}, KEY_ESC); return true; }
   if (cmd == "SPACE")     { pressCombo({}, ' ');             return true; }
   if (cmd == "BACKSPACE") { pressCombo({}, KEY_BACKSPACE);  return true; }
+  if (cmd == "DELETE")    { pressCombo({}, KEY_DELETE);     return true; }
   if (cmd == "CAPSLOCK")  { pressCombo({}, KEY_CAPS_LOCK);  return true; }
   if (cmd == "UP")        { pressCombo({}, KEY_UP_ARROW);    return true; }
   if (cmd == "DOWN")      { pressCombo({}, KEY_DOWN_ARROW);  return true; }
   if (cmd == "LEFT")      { pressCombo({}, KEY_LEFT_ARROW);  return true; }
   if (cmd == "RIGHT")     { pressCombo({}, KEY_RIGHT_ARROW); return true; }
+  if (cmd == "HOME")      { pressCombo({}, KEY_HOME);        return true; }
+  if (cmd == "END")       { pressCombo({}, KEY_END);         return true; }
+  if (cmd == "PAGEUP")    { pressCombo({}, KEY_PAGE_UP);     return true; }
+  if (cmd == "PAGEDOWN")  { pressCombo({}, KEY_PAGE_DOWN);   return true; }
+  if (cmd == "F1")  { pressCombo({}, KEY_F1);  return true; }
+  if (cmd == "F2")  { pressCombo({}, KEY_F2);  return true; }
+  if (cmd == "F3")  { pressCombo({}, KEY_F3);  return true; }
+  if (cmd == "F4")  { pressCombo({}, KEY_F4);  return true; }
+  if (cmd == "F5")  { pressCombo({}, KEY_F5);  return true; }
+  if (cmd == "F6")  { pressCombo({}, KEY_F6);  return true; }
+  if (cmd == "F7")  { pressCombo({}, KEY_F7);  return true; }
+  if (cmd == "F8")  { pressCombo({}, KEY_F8);  return true; }
+  if (cmd == "F9")  { pressCombo({}, KEY_F9);  return true; }
+  if (cmd == "F10") { pressCombo({}, KEY_F10); return true; }
+  if (cmd == "F11") { pressCombo({}, KEY_F11); return true; }
+  if (cmd == "F12") { pressCombo({}, KEY_F12); return true; }
 
-  if (cmd == "GUI" || cmd == "WINDOWS") {
-    int k = arg.length() ? keycodeForName(arg) : -1;
-    pressCombo({KEY_LEFT_GUI}, k);
+  if (cmd == "GUI" || cmd == "WINDOWS" || cmd == "CTRL" || cmd == "CONTROL" ||
+      cmd == "ALT"  || cmd == "SHIFT") {
+    return execModifierCombo(cmd, arg);
+  }
+
+  // HOLD/RELEASE press or release a single key or modifier WITHOUT an
+  // automatic releaseAll(), so several can be combined across lines, e.g.:
+  //   HOLD SHIFT
+  //   STRING hello
+  //   RELEASE SHIFT
+  // Anything still held is released automatically when the script ends
+  // (run() always calls releaseAll()), so a forgotten RELEASE can't leave
+  // the target's keyboard stuck.
+  if (cmd == "HOLD" || cmd == "RELEASE") {
+    if (arg.length() == 0) {
+      _lastError = cmd + " needs a key name";
+      return false;
+    }
+    int k = keycodeForName(arg);
+    if (k == -1) {
+      _lastError = "Unknown key for " + cmd + ": " + arg;
+      return false;
+    }
+    if (cmd == "HOLD") _kbd.press(k);
+    else               _kbd.release(k);
     return true;
   }
-  if (cmd == "CTRL" || cmd == "CONTROL") {
-    int k = arg.length() ? keycodeForName(arg) : -1;
-    pressCombo({KEY_LEFT_CTRL}, k);
-    return true;
-  }
-  if (cmd == "ALT") {
-    int k = arg.length() ? keycodeForName(arg) : -1;
-    pressCombo({KEY_LEFT_ALT}, k);
-    return true;
-  }
-  if (cmd == "SHIFT") {
-    int k = arg.length() ? keycodeForName(arg) : -1;
-    pressCombo({KEY_LEFT_SHIFT}, k);
-    return true;
-  }
+
   if (cmd == "REPEAT") {
     int n = arg.toInt();
     for (int i = 0; i < n; i++) {
@@ -155,6 +258,11 @@ bool DuckyScript::run(const String &script) {
   _state = DuckyState::RUNNING;
   _lastError = "";
   _defaultDelayMs = DEFAULT_KEY_DELAY_MS;
+  _stringDelayMs = 0;
+
+  // REM_BLOCK / END_REM delimit a multi-line comment: every line between
+  // them is skipped verbatim, without needing its own REM prefix.
+  bool inRemBlock = false;
 
   int start = 0;
   while (start <= (int) script.length()) {
@@ -163,11 +271,22 @@ bool DuckyScript::run(const String &script) {
     // strip trailing \r for CRLF-saved files
     if (line.endsWith("\r")) line.remove(line.length() - 1);
 
-    if (!execLine(line)) {
+    String trimmed = line;
+    trimmed.trim();
+    String upperTrimmed = trimmed;
+    upperTrimmed.toUpperCase();
+
+    if (inRemBlock) {
+      if (upperTrimmed == "END_REM") inRemBlock = false;
+      // every other line inside the block is ignored, blank or not
+    } else if (upperTrimmed == "REM_BLOCK") {
+      inRemBlock = true;
+    } else if (!execLine(line)) {
       _state = DuckyState::ERROR;
       _kbd.releaseAll();
       return false;
     }
+
     if (nl < 0) break;
     start = nl + 1;
   }

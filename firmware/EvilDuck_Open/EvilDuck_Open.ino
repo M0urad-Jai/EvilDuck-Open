@@ -131,6 +131,20 @@ void handleApiLoad() {
   server.send(200, "text/plain", content);
 }
 
+void handleApiDownload() {
+  if (!server.hasArg("name")) { server.send(400, "text/plain", "missing name"); return; }
+  String path = sanitizeName(server.arg("name"));
+  if (!FS_IMPL.exists(path)) { server.send(404, "text/plain", "not found"); return; }
+  File f = FS_IMPL.open(path, "r");
+  String fileNameOnly = path;
+  if (fileNameOnly.startsWith("/")) fileNameOnly.remove(0, 1);
+  // Content-Disposition makes the browser save this as a real file instead
+  // of just displaying it, unlike /api/load (which feeds the in-page editor).
+  server.sendHeader("Content-Disposition", "attachment; filename=\"" + fileNameOnly + "\"");
+  server.streamFile(f, "text/plain");
+  f.close();
+}
+
 void handleApiSave() {
   if (!server.hasArg("name")) { server.send(400, "text/plain", "missing name"); return; }
   String path = sanitizeName(server.arg("name"));
@@ -272,6 +286,7 @@ void setup() {
   server.on("/", HTTP_GET, handleRoot);
   server.on("/api/list", HTTP_GET, handleApiList);
   server.on("/api/load", HTTP_GET, handleApiLoad);
+  server.on("/api/download", HTTP_GET, handleApiDownload);
   server.on("/api/save", HTTP_POST, handleApiSave);
   server.on("/api/delete", HTTP_POST, handleApiDelete);
   server.on("/api/run", HTTP_POST, handleApiRun);

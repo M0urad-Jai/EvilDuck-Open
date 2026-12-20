@@ -6,6 +6,7 @@
 // -----------------------------------------------------------------------------
 #include <Arduino.h>
 #include <USBHIDKeyboard.h>
+#include <vector>
 
 enum class DuckyState {
   IDLE,
@@ -30,11 +31,14 @@ class DuckyScript {
   USBHIDKeyboard &_kbd;
   DuckyState _state = DuckyState::IDLE;
   String _lastError;
-  uint32_t _defaultDelayMs = 0;
+  uint32_t _defaultDelayMs = 0;   // DEFAULT_DELAY: pause after every command
+  uint32_t _stringDelayMs = 0;    // STRING_DELAY: pause between characters while typing
   String _lastCommandLine;  // for REPEAT
 
   bool execLine(const String &rawLine);
   bool execCommand(const String &cmd, const String &arg);
+  bool execModifierCombo(const String &firstCmd, const String &arg);
   int  keycodeForName(const String &name);   // maps a key name to a USB HID keycode / ASCII
-  void pressCombo(std::initializer_list<int> modifiers, int key);
+  void pressCombo(const std::vector<int> &modifiers, int key);
+  void typeString(const String &text);
 };
