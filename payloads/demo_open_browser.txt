@@ -1,0 +1,6 @@
+REM Opens the default browser via the Windows Run dialog.
+REM Benign demo payload - navigates to a placeholder URL, replace with your own docs link.
+DEFAULT_DELAY 100
+GUI r
+DELAY 300
+STRINGLN https://example.com

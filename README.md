@@ -1,0 +1,152 @@
+# EvilDuck-Open
+
+An open-source, educational **USB keystroke-injection ("rubber ducky") platform** for the
+**ESP32-S3**, controlled over its own WiFi access point. Built for learning how USB HID
+devices, DuckyScript-style automation, and BadUSB-class tools actually work under the hood.
+
+Conceptually similar in spirit to projects like [Hak5's USB Rubber Ducky](https://hak5.org/),
+[SpacehuhN's WiFiDuck](https://github.com/spacehuhn/WiFiDuck), and
+[cifertech's EvilDuck](https://github.com/cifertech/EvilDuck) (which inspired this write-up) —
+this repository is an independent, from-scratch implementation meant as a teaching project,
+not a copy of any of them.
+
+---
+
+## ⚠️ Read this before you build or use it
+
+**This project is for education, authorized penetration testing, and your own hardware/IT
+automation only.**
+
+- Only plug this into computers **you own**, or that you have **explicit, documented
+  authorization** to test (e.g. a signed pentest engagement, your own lab machines).
+- Plugging a keystroke-injection device into someone else's computer without permission is
+  illegal in most countries (unauthorized computer access / wiretapping / computer misuse
+  statutes), even if "it's just a demo."
+- Treat any payload script with the same care as a live exploit: review it before running it,
+  keep it out of production environments, and don't leave the device lying around configured
+  to auto-run something.
+- The author(s) of this repository are not responsible for misuse. By using this code you
+  agree you're doing so lawfully and at your own risk.
+- This repo intentionally ships **only benign demo payloads** (open Notepad, open a browser
+  tab). It does not include and will not include ready-made attack payloads (credential
+  harvesters, malware droppers, defense-disabling scripts, reverse shells, etc.). Writing
+  those is outside the scope of this project — use the included interpreter to write your
+  own, authorized test payloads instead.
+
+---
+
+## What it does
+
+| Feature | Description |
+|---|---|
+| **USB HID keystroke injection** | The ESP32-S3's native USB peripheral (via TinyUSB) emulates a standard USB keyboard, so the target machine sees "just a keyboard." |
+| **DuckyScript-style interpreter** | A small on-device parser understands a subset of the well-known DuckyScript command set (`STRING`, `DELAY`, `GUI`, `CTRL`, `ALT`, `ENTER`, arrow keys, `REPEAT`, etc). |
+| **WiFi control panel** | On boot the board starts its own WiFi access point and a small web UI (no app, no internet needed) for uploading, editing, selecting, and triggering payload scripts. |
+| **Persistent payload storage** | Scripts are stored in onboard flash (LittleFS) or optionally on an SD card, as plain `.txt` files. |
+| **Status LED** | A single addressable WS2812 LED shows state (idle / armed / running / error) in different colors. |
+| **Optional arm switch** | A physical button (recommended) must be pressed before any payload executes, as a safety interlock against accidental/unauthorized triggering. |
+
+---
+
+## Hardware
+
+- An ESP32-S3 board **with native USB** broken out (e.g. ESP32-S3-DevKitC-1, ESP32-S3-DevKitM-1,
+  or any S3 board whose silk screen labels the USB port "USB" / "COM/USB" and supports
+  `USB OTG` mode — not a board that only has USB-to-serial via CP2102/CH340).
+- 1x WS2812 / WS2812B / SK6812 addressable RGB LED (optional but recommended for status).
+- 1x momentary push button (optional, strongly recommended — see "arm switch" above).
+- Optional: microSD card + SPI breakout, if you want SD storage instead of/alongside LittleFS.
+
+See [`docs/WIRING.md`](docs/WIRING.md) for pinout and wiring notes.
+
+---
+
+## Firmware setup (Arduino IDE)
+
+1. Install the **esp32 board package** (≥ 2.0.x) via Boards Manager.
+2. Install libraries via Library Manager:
+   - `Adafruit NeoPixel`
+3. Board settings under **Tools**:
+   - **Board:** your specific ESP32-S3 board
+   - **USB Mode:** `USB-OTG (TinyUSB)` — this is required for native USB HID to work
+   - **USB CDC On Boot:** `Enabled` (useful for Serial debug over the same port) or `Disabled`
+     if you want the port to look like nothing but a keyboard
+4. Open `firmware/EvilDuck_Open/EvilDuck_Open.ino`.
+5. Edit `config.h`:
+   - Set `AP_SSID` / `AP_PASSWORD` for the control-panel WiFi network.
+   - Set `ARM_BUTTON_PIN`, `LED_PIN`, and `USE_SD` to match your wiring.
+6. Flash it.
+
+## Using it
+
+1. Power the board from a USB port (it will enumerate as a keyboard — nothing happens yet).
+2. From your phone/laptop, connect to the WiFi network named by `AP_SSID`.
+3. Browse to `http://192.168.4.1/`.
+4. Upload or write a payload script, select it, then deliberately arm the device using the
+   physical switch or the **Arm from web** control. Arming remains latched across script runs
+   until you explicitly select **Disarm** in the web panel.
+5. Watch the status LED: green = ready/disarmed, pulsing blue = running, red = error,
+   yellow = armed. The running pulse is maintained by a separate LED task.
+
+The web arm control sets the firmware interlock state; it does not electrically actuate the
+physical GPIO switch. Keep the access-point credentials private: anyone connected to the AP
+can reach the control API in this build.
+
+## Supported DuckyScript-style commands
+
+```
+REM <comment>              Comment, ignored
+DEFAULT_DELAY <ms>         Delay applied between every subsequent keystroke
+DELAY <ms>                 One-off pause
+STRING <text>              Types the given text literally
+STRINGLN <text>            Types the text, then presses Enter
+ENTER / TAB / ESC / SPACE / BACKSPACE / CAPSLOCK
+UP / DOWN / LEFT / RIGHT   Arrow keys
+GUI [key]  (aka WINDOWS)   Windows/Cmd key, optionally combined with another key
+CTRL [key]
+ALT [key]
+SHIFT [key]
+REPEAT <n>                 Repeats the previous command n extra times
+```
+
+Example payload (`payloads/demo_hello_notepad.txt`):
+
+```
+REM Opens Notepad on Windows and types a friendly message
+DEFAULT_DELAY 100
+GUI r
+DELAY 300
+STRINGLN notepad
+DELAY 600
+STRINGLN Hello from EvilDuck-Open - an educational HID demo.
+```
+
+---
+
+## Project layout
+
+```
+EvilDuck-Open/
+├── firmware/EvilDuck_Open/
+│   ├── EvilDuck_Open.ino   # setup/loop, WiFi AP, web server glue
+│   ├── config.h            # user-editable pins, SSID, feature flags
+│   ├── duckyscript.h/.cpp  # the script parser + HID keystroke engine
+│   └── web_ui.h            # the control-panel HTML/CSS/JS (served from flash)
+├── payloads/                # benign example scripts only
+├── docs/WIRING.md
+├── LICENSE
+└── README.md
+```
+
+## License
+
+MIT — see [`LICENSE`](LICENSE). Use it, fork it, build on it — responsibly and legally.
+
+## Credits / prior art
+
+- [Hak5 USB Rubber Ducky](https://hak5.org/) — popularized the DuckyScript concept.
+- [SpacehuhN/WiFiDuck](https://github.com/spacehuhn/WiFiDuck) — ESP8266+ATmega WiFi-controlled
+  rubber ducky that this general class of device is based on.
+- [cifertech/EvilDuck](https://github.com/cifertech/EvilDuck) — single-chip ESP32-S3 evolution
+  of the same idea; this repo is an independent reimplementation inspired by its feature list,
+  not a copy of its source.

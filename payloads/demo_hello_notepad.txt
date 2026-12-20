@@ -1,0 +1,9 @@
+REM Opens Notepad on Windows and types a friendly message.
+REM Benign demo payload - safe to run on your own test machine.
+DEFAULT_DELAY 100
+GUI r
+DELAY 300
+STRINGLN notepad
+DELAY 600
+STRINGLN Hello from EvilDuck-Open - this is a harmless educational HID demo.
+STRINGLN If you did not expect this, unplug the device and ask your IT/security team.

@@ -1,0 +1,297 @@
+/*
+ * EvilDuck-Open
+ * Educational open-source USB keystroke-injection ("rubber ducky") firmware
+ * for the ESP32-S3, with a WiFi-hosted control panel.
+ *
+ * See README.md for the full ethical-use disclaimer before using this.
+ * Board settings required in Arduino IDE: Tools > USB Mode > "USB-OTG (TinyUSB)"
+ */
+
+#include "USB.h"
+#include <USBHIDKeyboard.h>
+#include <WiFi.h>
+#include <WebServer.h>
+#include <Adafruit_NeoPixel.h>
+#include <math.h>
+
+#if USE_SD
+  #include <SPI.h>
+  #include <SD.h>
+  #define FS_IMPL SD
+#else
+  #include <LittleFS.h>
+  #define FS_IMPL LittleFS
+#endif
+
+#include "config.h"
+#include "duckyscript.h"
+#include "web_ui.h"
+
+USBHIDKeyboard   Keyboard;
+WebServer        server(80);
+DuckyScript      ducky(Keyboard);
+
+#if LED_PIN >= 0
+Adafruit_NeoPixel pixel(1, LED_PIN, NEO_GRB + NEO_KHZ800);
+#endif
+
+bool     armed = false;
+String   armSource = "none";
+volatile uint8_t ledMode = 0; // 0 ready, 1 running, 2 error, 3 armed
+bool     lastButtonReading = HIGH;
+uint32_t lastButtonChangeMs = 0;
+
+// ---------------------------------------------------------------------------
+// LED state engine. A dedicated task keeps the blue running pulse alive while
+// the synchronous DuckyScript interpreter is executing.
+// ---------------------------------------------------------------------------
+void updateLedFromState() {
+#if LED_PIN >= 0
+  if (ducky.state() == DuckyState::RUNNING)      ledMode = 1;
+  else if (ducky.state() == DuckyState::ERROR)   ledMode = 2;
+  else if (armed)                                ledMode = 3;
+  else                                           ledMode = 0;
+#endif
+}
+
+#if LED_PIN >= 0
+void ledTask(void *parameter) {
+  uint16_t phase = 0;
+  for (;;) {
+    uint8_t r = 0, g = 0, b = 0;
+    switch (ledMode) {
+      case 1: { // pulsing blue while a script is running
+        phase = (phase + 7) % 360;
+        float wave = (1.0f - cosf(phase * 0.0174533f)) * 0.5f;
+        b = (uint8_t)(24 + wave * 210);
+        break;
+      }
+      case 2: r = 220; break;             // red = error
+      case 3: r = 220; g = 145; break;    // yellow = armed
+      default: g = 190; break;            // green = ready
+    }
+    pixel.setPixelColor(0, pixel.Color(r, g, b));
+    pixel.show();
+    vTaskDelay(pdMS_TO_TICKS(20));
+  }
+}
+#endif
+
+// ---------------------------------------------------------------------------
+// Storage helpers (abstracted over LittleFS or SD depending on config.h)
+// ---------------------------------------------------------------------------
+String sanitizeName(const String &nameIn) {
+  String name = nameIn;
+  name.replace("..", "");
+  name.replace("/", "");
+  name.replace("\\", "");
+  name.trim();
+  if (name.length() == 0) name = "payload.txt";
+  return "/" + name;
+}
+
+void listPayloads(WebServer &srv) {
+  String json = "[";
+  bool first = true;
+  File root = FS_IMPL.open("/");
+  File f = root.openNextFile();
+  while (f) {
+    String n = String(f.name());
+    if (!f.isDirectory()) {
+      if (!first) json += ",";
+      first = false;
+      if (n.startsWith("/")) n.remove(0, 1);
+      json += "\"" + n + "\"";
+    }
+    f = root.openNextFile();
+  }
+  json += "]";
+  srv.send(200, "application/json", json);
+}
+
+// ---------------------------------------------------------------------------
+// Web route handlers
+// ---------------------------------------------------------------------------
+void handleRoot() {
+  server.send_P(200, "text/html", INDEX_HTML);
+}
+
+void handleApiList() {
+  listPayloads(server);
+}
+
+void handleApiLoad() {
+  if (!server.hasArg("name")) { server.send(400, "text/plain", "missing name"); return; }
+  String path = sanitizeName(server.arg("name"));
+  if (!FS_IMPL.exists(path)) { server.send(404, "text/plain", "not found"); return; }
+  File f = FS_IMPL.open(path, "r");
+  String content = f.readString();
+  f.close();
+  server.send(200, "text/plain", content);
+}
+
+void handleApiSave() {
+  if (!server.hasArg("name")) { server.send(400, "text/plain", "missing name"); return; }
+  String path = sanitizeName(server.arg("name"));
+  String body = server.arg("plain");
+  if (body.length() > MAX_PAYLOAD_BYTES) {
+    server.send(413, "text/plain", "payload too large");
+    return;
+  }
+  File f = FS_IMPL.open(path, "w");
+  if (!f) { server.send(500, "text/plain", "could not open file"); return; }
+  f.print(body);
+  f.close();
+  server.send(200, "text/plain", "ok");
+}
+
+void handleApiDelete() {
+  if (!server.hasArg("name")) { server.send(400, "text/plain", "missing name"); return; }
+  String path = sanitizeName(server.arg("name"));
+  FS_IMPL.remove(path);
+  server.send(200, "text/plain", "ok");
+}
+
+void handleApiArm() {
+#if ARM_BUTTON_PIN >= 0
+  if (ducky.state() == DuckyState::RUNNING) {
+    server.send(409, "text/plain", "cannot arm while a script is running");
+    return;
+  }
+  armed = true;
+  armSource = "web";
+  updateLedFromState();
+  server.send(200, "text/plain", "armed until explicitly disarmed");
+#else
+  server.send(409, "text/plain", "arming is disabled in config.h");
+#endif
+}
+
+void handleApiDisarm() {
+  if (ducky.state() == DuckyState::RUNNING) {
+    server.send(409, "text/plain", "cannot disarm while a script is running");
+    return;
+  }
+  armed = false;
+  armSource = "none";
+  updateLedFromState();
+  server.send(200, "text/plain", "disarmed");
+}
+
+void handleApiRun() {
+  if (!server.hasArg("name")) { server.send(400, "text/plain", "missing name"); return; }
+
+#if ARM_BUTTON_PIN >= 0
+  if (!armed) {
+    server.send(409, "text/plain", "device not armed - arm from the web UI or press the physical arm button");
+    return;
+  }
+#endif
+
+  String path = sanitizeName(server.arg("name"));
+  if (!FS_IMPL.exists(path)) { server.send(404, "text/plain", "not found"); return; }
+  File f = FS_IMPL.open(path, "r");
+  String script = f.readString();
+  f.close();
+
+  server.send(200, "text/plain", "running");
+#if LED_PIN >= 0
+  ledMode = 1; // start pulse before entering the blocking interpreter
+#endif
+
+  bool ok = ducky.run(script);  // blocking; keeps the web request/response simple
+  // Authorization remains latched after execution. Disarm explicitly in the UI
+  // or press the physical button only to arm; it never silently re-locks.
+  updateLedFromState();
+  if (!ok) {
+    Serial.printf("Payload error: %s\n", ducky.lastError().c_str());
+  }
+}
+
+void handleApiStatus() {
+  const char *stateName = "idle";
+  switch (ducky.state()) {
+    case DuckyState::RUNNING: stateName = "running"; break;
+    case DuckyState::DONE:    stateName = armed ? "armed" : "ready"; break;
+    case DuckyState::ERROR:   stateName = "error";   break;
+    default:                  stateName = armed ? "armed" : "ready";
+  }
+  String json = String("{\"state\":\"") + stateName + "\",\"armed\":" + (armed ? "true" : "false") + ",\"armSource\":\"" + armSource + "\"}";
+  server.send(200, "application/json", json);
+}
+
+// ---------------------------------------------------------------------------
+// Setup / loop
+// ---------------------------------------------------------------------------
+void setup() {
+  Serial.begin(SERIAL_BAUD);
+  delay(200);
+
+#if LED_PIN >= 0
+  pixel.begin();
+  pixel.setBrightness(LED_BRIGHTNESS);
+  xTaskCreatePinnedToCore(ledTask, "EvilDuckLED", 2048, nullptr, 1, nullptr, 0);
+#endif
+
+#if ARM_BUTTON_PIN >= 0
+  pinMode(ARM_BUTTON_PIN, INPUT_PULLUP);
+#endif
+
+  // --- USB HID ---
+  // Keyboard.begin() must run BEFORE USB.begin(): it registers the HID
+  // interface in the USB descriptor. Calling USB.begin() first finalizes
+  // enumeration with no HID interface present, so the host never sees a
+  // keyboard. (This was the actual bug - not the physical port.)
+  Keyboard.begin();
+  USB.begin();
+
+  // --- Storage ---
+#if USE_SD
+  SPI.begin(SD_SCK_PIN, SD_MISO_PIN, SD_MOSI_PIN, SD_CS_PIN);
+  if (!SD.begin(SD_CS_PIN)) {
+    Serial.println("SD init failed - check wiring/config.h");
+  }
+#else
+  if (!LittleFS.begin(true)) {
+    Serial.println("LittleFS mount failed");
+  }
+#endif
+
+  // --- WiFi access point ---
+  WiFi.mode(WIFI_AP);
+  WiFi.softAP(AP_SSID, AP_PASSWORD, AP_CHANNEL, false, AP_MAX_CLIENTS);
+  Serial.printf("AP '%s' started, control panel at http://%s/\n",
+                AP_SSID, WiFi.softAPIP().toString().c_str());
+
+  // --- Web routes ---
+  server.on("/", HTTP_GET, handleRoot);
+  server.on("/api/list", HTTP_GET, handleApiList);
+  server.on("/api/load", HTTP_GET, handleApiLoad);
+  server.on("/api/save", HTTP_POST, handleApiSave);
+  server.on("/api/delete", HTTP_POST, handleApiDelete);
+  server.on("/api/run", HTTP_POST, handleApiRun);
+  server.on("/api/arm", HTTP_POST, handleApiArm);
+  server.on("/api/disarm", HTTP_POST, handleApiDisarm);
+  server.on("/api/status", HTTP_GET, handleApiStatus);
+  server.begin();
+
+  updateLedFromState();
+}
+
+void loop() {
+  server.handleClient();
+
+#if ARM_BUTTON_PIN >= 0
+  bool reading = digitalRead(ARM_BUTTON_PIN);
+  uint32_t now = millis();
+  if (reading != lastButtonReading && (now - lastButtonChangeMs) > 30) {  // debounce
+    lastButtonChangeMs = now;
+    lastButtonReading = reading;
+    if (reading == LOW) {  // pressed (active-low, INPUT_PULLUP)
+      armed = true;
+      armSource = "physical";
+      updateLedFromState();
+    }
+  }
+#endif
+}
