@@ -18,9 +18,10 @@ static String upperFirstWord(const String &line, String *rest) {
 }
 
 int DuckyScript::keycodeForName(const String &nameIn) {
-  String name = nameIn;
+  String orig = nameIn;
+  orig.trim();
+  String name = orig;
   name.toUpperCase();
-  name.trim();
   if (name == "ENTER")           return KEY_RETURN;
   if (name == "TAB")             return KEY_TAB;
   if (name == "ESC" || name == "ESCAPE") return KEY_ESC;
@@ -48,8 +49,9 @@ int DuckyScript::keycodeForName(const String &nameIn) {
   if (name == "F10") return KEY_F10;
   if (name == "F11") return KEY_F11;
   if (name == "F12") return KEY_F12;
-  // Single printable character, e.g. "r" in "GUI r"
-  if (name.length() == 1) return name[0];
+  // Single printable character, e.g. "r" in "GUI r".
+  // Use the ORIGINAL case: an uppercase 'R' would add Shift.
+  if (orig.length() == 1) return orig[0];
   return -1;
 }
 

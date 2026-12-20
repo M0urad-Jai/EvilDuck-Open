@@ -85,6 +85,7 @@ String sanitizeName(const String &nameIn) {
   name.replace("..", "");
   name.replace("/", "");
   name.replace("\\", "");
+  name.replace("\"", "");
   name.trim();
   if (name.length() == 0) name = "payload.txt";
   return "/" + name;
@@ -216,7 +217,11 @@ void handleApiStatus() {
     case DuckyState::ERROR:   stateName = "error";   break;
     default:                  stateName = armed ? "armed" : "ready";
   }
-  String json = String("{\"state\":\"") + stateName + "\",\"armed\":" + (armed ? "true" : "false") + ",\"armSource\":\"" + armSource + "\"}";
+  uint32_t fsFree = (uint32_t)(FS_IMPL.totalBytes() - FS_IMPL.usedBytes());
+  String json = String("{\"state\":\"") + stateName + "\",\"armed\":" + (armed ? "true" : "false") +
+                ",\"armSource\":\"" + armSource + "\",\"ssid\":\"" + AP_SSID + "\",\"ip\":\"" +
+                WiFi.softAPIP().toString() + "\",\"uptime\":" + String((uint32_t)(millis() / 1000)) +
+                ",\"fsFree\":" + String(fsFree) + "}";
   server.send(200, "application/json", json);
 }
 
@@ -242,7 +247,7 @@ void setup() {
   // interface in the USB descriptor. Calling USB.begin() first finalizes
   // enumeration with no HID interface present, so the host never sees a
   // keyboard. (This was the actual bug - not the physical port.)
-  Keyboard.begin(KEYBOARD_LAYOUT);
+  Keyboard.begin();
   USB.begin();
 
   // --- Storage ---
