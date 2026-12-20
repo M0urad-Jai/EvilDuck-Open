@@ -242,7 +242,7 @@ void setup() {
   // interface in the USB descriptor. Calling USB.begin() first finalizes
   // enumeration with no HID interface present, so the host never sees a
   // keyboard. (This was the actual bug - not the physical port.)
-  Keyboard.begin();
+  Keyboard.begin(KEYBOARD_LAYOUT);
   USB.begin();
 
   // --- Storage ---
