@@ -73,9 +73,13 @@ input,textarea{width:100%;background:#111;border:1px solid var(--line);border-ra
 input:focus,textarea:focus{border-color:var(--accent);outline:0}
 label{display:block;margin-bottom:12px}
 label>span{display:block;color:var(--mute);font-size:13px;margin-bottom:5px}
-.editor-wrap{position:relative;background:#111;border:1px solid var(--line);border-radius:8px;overflow:hidden}
-.editor-wrap textarea{position:relative;z-index:1;display:block;min-height:320px;resize:vertical;font-size:13px;line-height:1.6;tab-size:2;white-space:pre;background:transparent;border:0;border-radius:0}
+.editor-wrap{position:relative;isolation:isolate;background:#111;border:1px solid var(--line);border-radius:8px;overflow:hidden}
+.editor-wrap textarea{position:relative;z-index:3;display:block;width:100%;min-height:320px;margin:0;padding:9px 11px;box-sizing:border-box;resize:vertical;border:0;border-radius:0;outline:0;background:transparent;color:transparent;caret-color:#f3f4f6;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:13px;font-weight:400;font-style:normal;line-height:20.8px;letter-spacing:normal;word-spacing:normal;text-indent:0;tab-size:2;white-space:pre;overflow-wrap:normal;word-break:normal;overflow:auto;scrollbar-color:#555 #111}
+.editor-wrap textarea::selection{background:#526b9a88;color:transparent}
+#syntaxLayer{position:absolute;z-index:1;inset:0;box-sizing:border-box;margin:0;padding:9px 11px;overflow:hidden;pointer-events:none;white-space:pre;overflow-wrap:normal;word-break:normal;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:13px;font-weight:400;font-style:normal;line-height:20.8px;letter-spacing:normal;word-spacing:normal;text-indent:0;tab-size:2;color:#d7dae0}
+#syntaxLayer .tok-cmd{color:#ffb86c;font-weight:700}#syntaxLayer .tok-comment{color:#7f9b83;font-style:italic}#syntaxLayer .tok-key{color:#8be9fd}#syntaxLayer .tok-string{color:#f1fa8c}#syntaxLayer .tok-unknown{color:#ff6b6b;text-decoration:underline wavy #ff6b6b}
 #lineHighlight{display:none;position:absolute;z-index:0;left:0;right:0;top:9px;height:20.8px;background:#ff6a1f2b;border-left:3px solid var(--accent);pointer-events:none}
+.switch{position:relative;display:inline-flex;flex:none;width:48px;height:28px}.switch input{position:absolute;opacity:0;width:1px;height:1px}.switch-track{position:absolute;inset:0;border-radius:99px;background:#484848;border:1px solid #666;transition:background .18s,border-color .18s;cursor:pointer}.switch-track:before{content:"";position:absolute;width:20px;height:20px;left:3px;top:3px;border-radius:50%;background:#eee;box-shadow:0 1px 3px #0008;transition:transform .18s}.switch input:checked+.switch-track{background:var(--accent);border-color:var(--accent)}.switch input:checked+.switch-track:before{transform:translateX(20px);background:#fff}.switch input:focus-visible+.switch-track{outline:2px solid var(--accent);outline-offset:3px}
 .run-progress{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin:8px 0 10px;padding:9px 11px;border:1px solid #ff6a1f66;border-radius:8px;background:#ff6a1f12;font-size:13px}
 .run-progress[hidden]{display:none!important}
 .run-progress .line-value{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;color:var(--accent);font-weight:700}
@@ -91,8 +95,8 @@ label>span{display:block;color:var(--mute);font-size:13px;margin-bottom:5px}
 pre.log{height:340px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;margin:0;padding:12px;background:#0d0d0d;border:1px solid var(--line);border-radius:8px;font-size:12px;line-height:1.6}
 .toast{position:fixed;right:16px;bottom:16px;max-width:min(380px,calc(100vw - 32px));padding:11px 14px;background:var(--raised);border:1px solid var(--line);border-radius:8px;z-index:9;font-size:14px}
 .toast.bad{border-color:var(--bad)}
-footer{max-width:1100px;margin:0 auto;padding:0 16px 24px;color:var(--mute);font-size:12px}
-@media(max-width:700px){header{width:204px;padding:12px 10px}main{margin-left:204px;padding:18px 12px 32px}.card,.s4,.s5,.s7,.s8{grid-column:span 12}textarea{min-height:240px}body.sidebar-collapsed header{width:62px;padding:12px 8px}body.sidebar-collapsed main{margin-left:64px}}
+footer{max-width:1100px;min-width:0;width:auto;margin:0 auto 0 204px;padding:0 22px 24px 16px;color:var(--mute);font-size:12px;overflow-wrap:anywhere}body.sidebar-collapsed footer{margin-left:64px}
+@media(max-width:700px){header{width:204px;padding:12px 10px}main{margin-left:204px;padding:18px 12px 32px}footer{margin-left:204px;padding:0 12px 24px}.card,.s4,.s5,.s7,.s8{grid-column:span 12}textarea{min-height:240px}body.sidebar-collapsed header{width:62px;padding:12px 8px}body.sidebar-collapsed main{margin-left:64px}body.sidebar-collapsed footer{margin-left:64px}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
 </style>
 </head>
@@ -138,10 +142,10 @@ footer{max-width:1100px;margin:0 auto;padding:0 16px 24px;color:var(--mute);font
 <div class="card s8">
 <div class="head"><h2>Editor</h2><span class="mute sm" id="edState">No file open</span></div>
 <label><span>File name</span><input class="mono" id="name" maxlength="32" placeholder="my-script.txt" autocomplete="off" spellcheck="false"></label>
-<label><span>Script</span><div class="editor-wrap"><div id="lineHighlight" aria-hidden="true"></div><textarea id="body" spellcheck="false" autocapitalize="off" autocomplete="off" placeholder="REM Describe what this script does&#10;DEFAULT_DELAY 100&#10;STRING Hello"></textarea></div></label>
+<label><span>Script</span><div class="editor-wrap"><div id="lineHighlight" aria-hidden="true"></div><pre id="syntaxLayer" aria-hidden="true"></pre><textarea id="body" wrap="off" aria-label="Script editor" spellcheck="false" autocapitalize="off" autocomplete="off" placeholder="REM Describe what this script does&#10;DEFAULT_DELAY 100&#10;STRING Hello"></textarea></div></label>
 <div class="run-progress" id="runProgress" hidden aria-live="polite"><span id="runProgressText">Waiting for execution telemetry…</span><span class="line-value" id="runProgressLine"></span></div>
 <div class="meta"><span id="lint" class="ok">No script open</span><span id="count" class="mute">0 / 16384 bytes</span></div>
-<div class="row"><button class="btn" id="newBtn" type="button">New</button><button class="btn" id="uploadBtn" type="button">Upload</button><input id="uploadInput" type="file" accept=".txt,text/plain" hidden><button class="btn" id="downloadBtn" type="button">Download</button><button class="btn primary" id="saveBtn" type="button">Save</button><button class="btn" id="runBtn" type="button" disabled>Run</button></div>
+<div class="row"><button class="btn" id="newBtn" type="button">New</button><button class="btn" id="uploadBtn" type="button">Upload</button><input id="uploadInput" type="file" accept=".txt,text/plain" hidden><button class="btn" id="downloadBtn" type="button">Download</button><button class="btn primary" id="saveBtn" type="button">Save</button><button class="btn" id="runBtn" type="button" disabled>Run</button><button class="btn danger" id="stopBtn" type="button" hidden>Stop</button></div>
 <p class="mute sm" style="margin:12px 0 0">Save with Ctrl+S. Run saves first, and needs the device armed. Run it only on a computer you own or are authorized to test.</p>
 </div>
 </div>
@@ -166,9 +170,9 @@ footer{max-width:1100px;margin:0 auto;padding:0 16px 24px;color:var(--mute);font
 </div>
 <div class="card s6">
 <h2>Access point</h2>
-<label class="row" style="display:flex;align-items:flex-start;gap:10px;margin-bottom:12px">
-<input id="hideAp" type="checkbox" style="width:auto;margin-top:3px;flex:none">
-<span style="display:block;margin:0;color:var(--text);font-size:14px">Hide access point<small class="mute sm" style="display:block;margin-top:2px">Stops broadcasting the device's Wi-Fi SSID after the next reboot. You can still connect by typing the SSID manually.</small></span>
+<label class="ap-toggle-row" style="display:flex;align-items:center;justify-content:space-between;gap:16px;margin:4px 0 16px">
+<span style="display:block;margin:0;color:var(--text);font-size:14px">Hide access point<small class="mute sm" style="display:block;margin-top:3px">When enabled, the Wi-Fi name is hidden from new scans. You can still connect by entering the SSID manually.</small></span>
+<span class="switch"><input id="hideAp" type="checkbox" role="switch" aria-label="Hide access point"><span class="switch-track"></span></span>
 </label>
 <div class="row"><button class="btn primary" id="saveAp" type="button">Save</button><button class="btn" id="loadAp" type="button">Reload</button></div>
 </div>
@@ -235,9 +239,13 @@ function render(){
   const ok=on&&!run;
   $('armBtn').disabled=!ok||st.armed;$('disarmBtn').disabled=!ok||!st.armed;
   const canRun=ok&&st.armed;
+  $('runBtn').hidden=run;
+  $('stopBtn').hidden=!run;
   $('runBtn').disabled=!canRun||!$('name').value.trim();
   $('runBtn').title=canRun?'':'Arm the device first';
-  document.querySelectorAll('.qrun').forEach(b=>{b.disabled=!canRun;b.title=canRun?'':'Arm the device first'});
+  $('stopBtn').disabled=!on||!run;
+  document.querySelectorAll('.qrun').forEach(b=>{b.hidden=run;b.disabled=!canRun;b.title=canRun?'':'Arm the device first'});
+  document.querySelectorAll('.qstop').forEach(b=>{b.hidden=!run;b.disabled=!on||!run});
   return label;
 }
 function apply(s){
@@ -265,7 +273,7 @@ async function poll(){
 function updateRunProgress(s){
   const panel=$('runProgress'),hl=$('lineHighlight');
   const running=s.state==='running'||Date.now()<runUntil;
-  const script=String(s.currentScript||'');
+  const script=String(s.runningScript||'');
   const line=Number(s.currentLine||0);
   const total=Number(s.totalLines||0);
   if(!running){panel.hidden=true;hl.style.display='none';activeRunLine=0;return}
@@ -294,8 +302,10 @@ function row(n,quick){
   const li=document.createElement('li');li.className='item'+(n===loaded?' sel':'');
   const b=document.createElement('button');b.type='button';b.className='nm';b.textContent=n;b.title='Open '+n;b.onclick=()=>openScript(n,true);
   const a=document.createElement('span');a.className='acts';
-  if(quick)a.append(btn('Run','primary qrun',once(async()=>{if(await openScript(n,false))await runScript()})));
-  else a.append(btn('Delete','danger',once(()=>delScript(n))));
+  if(quick){
+    a.append(btn('Run','primary qrun',once(async()=>{if(await openScript(n,false))await runScript()})));
+    a.append(btn('Stop','danger qstop',once(stopScript)));
+  }else a.append(btn('Delete','danger',once(()=>delScript(n))));
   li.append(b,a);return li;
 }
 function empty(t){const e=document.createElement('li');e.className='empty';e.textContent=t;return e}
@@ -311,6 +321,41 @@ async function loadList(){
   catch(e){toast('Could not load scripts: '+e.message,true);log('List failed: '+e.message);scripts=[];renderLists()}
 }
 
+/* ---- DuckyScript syntax highlighting ---- */
+const HIGHLIGHT_CMDS=new Set(['REM','REM_BLOCK','END_REM','DEFAULT_DELAY','DEFAULTDELAY','STRING_DELAY','STRINGDELAY','DELAY','STRING','STRINGLN','ENTER','TAB','ESC','ESCAPE','SPACE','BACKSPACE','DELETE','CAPSLOCK','UP','DOWN','LEFT','RIGHT','HOME','END','PAGEUP','PAGEDOWN','F1','F2','F3','F4','F5','F6','F7','F8','F9','F10','F11','F12','GUI','WINDOWS','CTRL','CONTROL','ALT','SHIFT','HOLD','RELEASE','REPEAT']);
+function escapeHtml(v){return v.replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
+function highlightScript(){
+  const editor=$('body'),layer=$('syntaxLayer');
+  if(!editor||!layer)return;
+  const scrollTop=editor.scrollTop,scrollLeft=editor.scrollLeft;
+  let inBlock=false;
+  layer.innerHTML=editor.value.split('\n').map(raw=>{
+    const trimmed=raw.trim(),match=raw.match(/^(\s*)(\S+)?(.*)$/);
+    // Preserve spaces and tabs on blank lines: they occupy real columns in the textarea.
+    if(!trimmed)return escapeHtml(raw);
+    const indent=match[1]||'',word=match[2]||'',rest=match[3]||'',cmd=word.toUpperCase();
+    if(inBlock||cmd==='REM'||cmd==='REM_BLOCK'){
+      if(cmd==='END_REM')inBlock=false;
+      else if(cmd==='REM_BLOCK')inBlock=true;
+      return '<span class="tok-comment">'+escapeHtml(raw)+'</span>';
+    }
+    if(!word)return escapeHtml(raw);
+    const cls=HIGHLIGHT_CMDS.has(cmd)?'tok-cmd':'tok-unknown';
+    const coloredRest=escapeHtml(rest).replace(/("[^"\\]*(?:\\.[^"\\]*)*")/g,'<span class="tok-string">$1</span>');
+    return escapeHtml(indent)+'<span class="'+cls+'">'+escapeHtml(word)+'</span>'+coloredRest;
+  }).join('\n');
+  // Do not append a synthetic newline: the overlay must have exactly the same lines as the textarea.
+  layer.scrollTop=scrollTop;
+  layer.scrollLeft=scrollLeft;
+  syncEditorViewport();
+}
+function syncEditorViewport(){
+  const editor=$('body'),layer=$('syntaxLayer');
+  if(!editor||!layer)return;
+  layer.scrollTop=editor.scrollTop;
+  layer.scrollLeft=editor.scrollLeft;
+  positionLineHighlight();
+}
 /* ---- editor ---- */
 function lint(t){
   const out=[];let inBlock=false;
@@ -328,6 +373,7 @@ function lint(t){
   return out;
 }
 function lintNow(){
+  highlightScript();
   const t=$('body').value,n=bytes(t),issues=lint(t),l=$('lint');
   $('count').textContent=n+' / '+MAX+' bytes';$('count').className=n>MAX?'err':'mute';
   if(!loaded&&!t&&!$('name').value){l.textContent='No script open';l.className='mute'}
@@ -400,6 +446,13 @@ async function runScript(){
     runUntil=Date.now()+120000;log('Run started: '+n);toast('Running '+n);render();
   }catch(e){toast('Run refused: '+e.message,true);log('Run refused ('+n+'): '+e.message);poll()}
 }
+async function stopScript(){
+  try{
+    await api('/api/stop',{method:'POST'},5000);
+    log('Stop requested');toast('Stopping script…');
+    await poll();
+  }catch(e){toast('Could not stop script: '+e.message,true);log('Stop failed: '+e.message)}
+}
 
 /* ---- interlock ---- */
 async function arm(){
@@ -415,31 +468,34 @@ async function disarm(){
 /* ---- access point (hide SSID) ---- */
 async function loadAp(){
   try{
-    const d=JSON.parse(await api('/api/ap',null,4000));
-    $('hideAp').checked=!!d.hide;
-    log('Access point setting loaded: hide='+(d.hide?'on':'off'));
+    // The firmware exposes the current AP setting through /api/status.
+    const d=JSON.parse(await api('/api/status',null,4000));
+    $('hideAp').checked=!!d.apHidden;
+    log('Access point setting loaded: hide='+(d.apHidden?'on':'off'));
   }catch(e){toast('Could not read access point setting: '+e.message,true);log('AP load failed: '+e.message)}
 }
 async function saveAp(){
   const hide=$('hideAp').checked;
   try{
-    await api('/api/ap',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({hide:hide})},6000);
+    // Match handleApiWifiHidden(): it expects a "hidden" query parameter.
+    await api('/api/wifi/hidden?hidden='+(hide?'1':'0'),{method:'POST'},6000);
     log('Access point hide '+(hide?'enabled':'disabled'));
-    toast(hide?'Access point will be hidden after reboot':'Access point will be visible after reboot');
+    toast(hide?'Access point is now hidden from new Wi-Fi scans':'Access point is now visible in Wi-Fi scans');
+    await loadAp();
   }catch(e){toast('Could not save access point setting: '+e.message,true);log('AP save failed: '+e.message)}
 }
 
 /* ---- wiring ---- */
 $('armBtn').onclick=once(arm);$('disarmBtn').onclick=once(disarm);
 $('saveAp').onclick=once(saveAp);$('loadAp').onclick=once(loadAp);
-$('saveBtn').onclick=once(saveScript);$('runBtn').onclick=once(runScript);
+$('saveBtn').onclick=once(saveScript);$('runBtn').onclick=once(runScript);$('stopBtn').onclick=once(stopScript);
 $('uploadBtn').onclick=()=>$('uploadInput').click();
 $('uploadInput').onchange=e=>{const f=e.target.files&&e.target.files[0];e.target.value='';if(f)once(uploadFile)(f)};
 $('downloadBtn').onclick=downloadScript;
 $('reload1').onclick=$('reload2').onclick=loadList;
 $('filter').oninput=renderLists;
-$('body').oninput=()=>{setDirty(true);lintNow()};
-$('body').onscroll=positionLineHighlight;
+$('body').oninput=()=>{if(!dirty)setDirty(true);lintNow()};
+$('body').onscroll=syncEditorViewport;
 $('name').oninput=()=>{render();if(activeRunLine)positionLineHighlight()};
 $('newBtn').onclick=()=>{
   if(dirty&&!confirm('Discard unsaved changes in the editor?'))return;
