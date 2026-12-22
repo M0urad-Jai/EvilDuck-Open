@@ -37,4 +37,7 @@
 #define SERIAL_BAUD     115200
 #define MAX_PAYLOAD_BYTES  16384   // safety cap on script size
 #define DEFAULT_KEY_DELAY_MS 0     // default inter-keystroke delay if script doesn't set one
-#define KEYBOARD_LAYOUT KeyboardLayout_fr_FR  // match the target OS's active layout
+#define KEYBOARD_LAYOUT KeyboardLayout_fr_FR  // shared USB/BLE mapping (French AZERTY)
+// 
+#define ENABLE_BLE_KEYBOARD true 
+#define BLE_DEVICE_NAME "EvilDuck-BT"

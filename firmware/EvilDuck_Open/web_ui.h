@@ -176,6 +176,16 @@ footer{max-width:1100px;min-width:0;width:auto;margin:0 auto 0 204px;padding:0 2
 </label>
 <div class="row"><button class="btn primary" id="saveAp" type="button">Save</button><button class="btn" id="loadAp" type="button">Reload</button></div>
 </div>
+<div class="card s6">
+<h2>Keyboard transport</h2>
+<p class="mute sm" style="margin:4px 0 14px">Choose whether keystrokes are sent over USB HID or Bluetooth HID. Cannot be changed while a script is running.</p>
+<div class="row" style="margin-bottom:12px">
+<button class="btn" id="tUsb" type="button">USB HID</button>
+<button class="btn" id="tBle" type="button">Bluetooth HID</button>
+</div>
+<span class="chip" id="cTransport"><i></i><b>Unknown</b></span>
+<p class="mute sm" style="margin:12px 0 0">Bluetooth requires the target to be paired with <span class="mono">EvilDuck-BT</span>. If it is not connected, BLE scripts send nothing; they never fall back to USB.</p>
+</div>
 </div>
 </section>
 </main>
@@ -187,7 +197,7 @@ const $=id=>document.getElementById(id);
 const MAX=16384,NMAX=32,TABS=['dashboard','scripts','activity','settings'];
 const CMDS=new Set(['REM','REM_BLOCK','END_REM','DEFAULT_DELAY','DEFAULTDELAY','STRING_DELAY','STRINGDELAY','DELAY','STRING','STRINGLN','ENTER','TAB','ESC','ESCAPE','SPACE','BACKSPACE','DELETE','CAPSLOCK','UP','DOWN','LEFT','RIGHT','HOME','END','PAGEUP','PAGEDOWN','F1','F2','F3','F4','F5','F6','F7','F8','F9','F10','F11','F12','GUI','WINDOWS','CTRL','CONTROL','ALT','SHIFT','HOLD','RELEASE','REPEAT']);
 const NUM=new Set(['DELAY','DEFAULT_DELAY','DEFAULTDELAY','STRING_DELAY','STRINGDELAY','REPEAT']);
-let scripts=[],st={online:false,armed:false,state:'unknown'},loaded='',dirty=false,busy=false,polling=false,fails=0,runUntil=0,toastT,prev='',activeRunLine=0;
+let scripts=[],st={online:false,armed:false,state:'unknown',transport:'usb'},loaded='',dirty=false,busy=false,polling=false,fails=0,runUntil=0,toastT,prev='',activeRunLine=0;
 
 function log(m){const e=$('log');e.textContent+='['+new Date().toLocaleTimeString()+'] '+m+'\n';if(e.textContent.length>20000)e.textContent=e.textContent.slice(-15000);e.scrollTop=e.scrollHeight}
 function toast(m,bad){const t=$('toast');t.textContent=m;t.className='toast'+(bad?' bad':'');t.hidden=false;clearTimeout(toastT);toastT=setTimeout(()=>{t.hidden=true},3500)}
@@ -230,7 +240,7 @@ $('tabs').addEventListener('keydown',e=>{
 
 /* ---- status ---- */
 function render(){
-  const on=st.online,run=on&&(st.state==='running'||Date.now()<runUntil)||Date.now()<runUntil;
+  const on=st.online,run=on&&(st.running===true||Date.now()<runUntil)||Date.now()<runUntil;
   const label=!on&&!run?'Offline':run?'Running':st.state==='error'?'Error':st.armed?'Armed':'Ready';
   chip('cConn',on||run?'Online':'Offline',on||run?'good':'bad');
   chip('cState',label,label==='Offline'?'bad':run?'info':label==='Error'?'bad':st.armed?'warn':'good');
@@ -251,13 +261,21 @@ function render(){
 function apply(s){
   st=Object.assign({},s,{online:true});fails=0;
   updateRunProgress(s);
-  if(s.state!=='running')runUntil=0;
+  if(s.running!==true)runUntil=0;
   const label=render();
   if(label!==prev){log('Device state: '+label);prev=label}
   $('vSsid').textContent=s.ssid||'-';
   $('vIp').textContent=s.ip||location.hostname;
   $('vFree').textContent=s.fsFree!=null?fmtB(s.fsFree):'-';
   $('vUp').textContent=s.uptime!=null?fmtUp(s.uptime):'-';
+  const transportLabel=s.transport==='ble'?'Bluetooth HID':s.transport==='usb'?'USB HID':'Unknown';
+  chip('cTransport',transportLabel,s.transport==='ble'?'info':s.transport==='usb'?'good':'');
+  $('tUsb').classList.toggle('primary',s.transport==='usb');
+  $('tBle').classList.toggle('primary',s.transport==='ble');
+  // The status JSON does not include an "online" field. A successful
+  // /api/status response is what establishes st.online in apply().
+  $('tUsb').disabled=!st.online||st.running===true;
+  $('tBle').disabled=!st.online||st.running===true;
 }
 async function poll(){
   if(polling||document.hidden)return;polling=true;
@@ -272,7 +290,7 @@ async function poll(){
 
 function updateRunProgress(s){
   const panel=$('runProgress'),hl=$('lineHighlight');
-  const running=s.state==='running'||Date.now()<runUntil;
+  const running=s.running===true||Date.now()<runUntil;
   const script=String(s.runningScript||'');
   const line=Number(s.currentLine||0);
   const total=Number(s.totalLines||0);
@@ -474,6 +492,20 @@ async function loadAp(){
     log('Access point setting loaded: hide='+(d.apHidden?'on':'off'));
   }catch(e){toast('Could not read access point setting: '+e.message,true);log('AP load failed: '+e.message)}
 }
+async function setTransport(type){
+  try{
+    const result=await api('/api/transport?type='+encodeURIComponent(type),{method:'POST'},5000);
+    log('Keyboard transport: '+result);
+    toast('Transport set to '+(result==='ble'?'Bluetooth HID':'USB HID'));
+    await poll();
+  }catch(e){
+    toast('Could not switch transport: '+e.message,true);
+    log('Transport switch failed: '+e.message);
+  }
+}
+$('tUsb').onclick=once(()=>setTransport('usb'));
+$('tBle').onclick=once(()=>setTransport('ble'));
+
 async function saveAp(){
   const hide=$('hideAp').checked;
   try{

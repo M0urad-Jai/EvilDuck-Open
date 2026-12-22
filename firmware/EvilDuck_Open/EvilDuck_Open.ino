@@ -14,6 +14,92 @@
 #include <Adafruit_NeoPixel.h>
 #include <math.h>
 
+// Load configuration before testing ENABLE_BLE_KEYBOARD.
+#include "config.h"
+
+// Switched from ESP32_BLE_Keyboard/BleKeyboard to HijelHID_BLEKeyboard:
+// a library written from scratch against the current arduino-esp32 core
+// and NimBLE-Arduino, avoiding the KeyReport/KEY_* macro collisions and
+// NimBLE v1/v2 API-version mismatches that the old library hit on this
+// toolchain. See https://github.com/HijelHub/HijelHID_BLEKeyboard
+#if ENABLE_BLE_KEYBOARD
+  // USBHIDKeyboard and HijelHID_BLEKeyboard both define KEY_* macros, but
+  // their values are different. duckyscript.cpp uses the USB definitions;
+  // this file translates those USB codes to BLE HID usages explicitly.
+  #undef KEY_LEFT_CTRL
+  #undef KEY_LEFT_SHIFT
+  #undef KEY_LEFT_ALT
+  #undef KEY_LEFT_GUI
+  #undef KEY_RIGHT_CTRL
+  #undef KEY_RIGHT_SHIFT
+  #undef KEY_RIGHT_ALT
+  #undef KEY_RIGHT_GUI
+  #undef KEY_UP_ARROW
+  #undef KEY_DOWN_ARROW
+  #undef KEY_LEFT_ARROW
+  #undef KEY_RIGHT_ARROW
+  #undef KEY_MENU
+  #undef KEY_SPACE
+  #undef KEY_BACKSPACE
+  #undef KEY_TAB
+  #undef KEY_RETURN
+  #undef KEY_ESC
+  #undef KEY_INSERT
+  #undef KEY_DELETE
+  #undef KEY_PAGE_UP
+  #undef KEY_PAGE_DOWN
+  #undef KEY_HOME
+  #undef KEY_END
+  #undef KEY_NUM_LOCK
+  #undef KEY_CAPS_LOCK
+  #undef KEY_F1
+  #undef KEY_F2
+  #undef KEY_F3
+  #undef KEY_F4
+  #undef KEY_F5
+  #undef KEY_F6
+  #undef KEY_F7
+  #undef KEY_F8
+  #undef KEY_F9
+  #undef KEY_F10
+  #undef KEY_F11
+  #undef KEY_F12
+  #undef KEY_F13
+  #undef KEY_F14
+  #undef KEY_F15
+  #undef KEY_F16
+  #undef KEY_F17
+  #undef KEY_F18
+  #undef KEY_F19
+  #undef KEY_F20
+  #undef KEY_F21
+  #undef KEY_F22
+  #undef KEY_F23
+  #undef KEY_F24
+  #undef KEY_PRINT_SCREEN
+  #undef KEY_SCROLL_LOCK
+  #undef KEY_PAUSE
+  #undef KEY_KP_SLASH
+  #undef KEY_KP_ASTERISK
+  #undef KEY_KP_MINUS
+  #undef KEY_KP_PLUS
+  #undef KEY_KP_ENTER
+  #undef KEY_KP_1
+  #undef KEY_KP_2
+  #undef KEY_KP_3
+  #undef KEY_KP_4
+  #undef KEY_KP_5
+  #undef KEY_KP_6
+  #undef KEY_KP_7
+  #undef KEY_KP_8
+  #undef KEY_KP_9
+  #undef KEY_KP_0
+  #undef KEY_KP_DOT
+  #include <HijelHID_BLEKeyboard.h>
+
+  HijelHID_BLEKeyboard bleKeyboard(BLE_DEVICE_NAME, "EvilDuck-Open", 100);
+#endif
+
 #if USE_SD
   #include <SPI.h>
   #include <SD.h>
@@ -23,14 +109,226 @@
   #define FS_IMPL LittleFS
 #endif
 
-#include "config.h"
 #include "duckyscript.h"
 #include "web_ui.h"
 #include "default_scripts.h"
 
 USBHIDKeyboard   Keyboard;
-WebServer        server(80);
-DuckyScript      ducky(Keyboard);
+WebServer        server(80);  // web server port
+
+// ---- Runtime keyboard transport selection ----
+enum class Transport : uint8_t { USB = 0, BLE = 1 };
+static const char *TRANSPORT_FILE = "/.transport";
+Transport activeTransport = Transport::USB;
+
+class UsbKeySink : public KeySink {
+ public:
+  void press(uint8_t k) override        { Keyboard.press(k); }
+  void release(uint8_t k) override      { Keyboard.release(k); }
+  void releaseAll() override           { Keyboard.releaseAll(); }
+  void print(const String &s) override { Keyboard.print(s); }
+  void write(uint8_t c) override       { Keyboard.write(c); }
+};
+
+#if ENABLE_BLE_KEYBOARD
+// DuckyScript currently emits the ESP32 USBHIDKeyboard key representation:
+// ASCII for printable characters and the special 0x80/0xB0/0xC0 ranges for
+// modifiers/navigation/function keys. BLE HID expects USB HID Usage IDs instead.
+// Translate at this boundary so the interpreter and USB path stay unchanged.
+class BleKeySink : public KeySink {
+ public:
+  void press(uint8_t usbCode) override {
+    if (!bleKeyboard.isConnected() || usbCode == 0) return;
+    for (uint8_t i = 0; i < heldCount; ++i) if (heldOriginal[i] == usbCode) return;
+    if (heldCount >= 6) return;
+
+    uint8_t bleCode = 0;
+    uint8_t modifiers = 0;
+    if (!translateUsbKey(usbCode, bleCode, modifiers) || bleCode == 0) return;
+
+    sendBleKey(bleCode, modifiers);
+    heldOriginal[heldCount] = usbCode;
+    heldBleCode[heldCount] = bleCode;
+    heldModifiers[heldCount] = modifiers;
+    ++heldCount;
+  }
+
+  void release(uint8_t usbCode) override {
+    if (!bleKeyboard.isConnected()) { clearHeld(); return; }
+    uint8_t index = heldCount;
+    for (uint8_t i = 0; i < heldCount; ++i) {
+      if (heldOriginal[i] == usbCode) { index = i; break; }
+    }
+    if (index == heldCount) return;
+
+    for (uint8_t i = index; i + 1 < heldCount; ++i) {
+      heldOriginal[i] = heldOriginal[i + 1];
+      heldBleCode[i] = heldBleCode[i + 1];
+      heldModifiers[i] = heldModifiers[i + 1];
+    }
+    --heldCount;
+
+    // The supported BLE library versions expose releaseAll(); rebuild the
+    // remaining report so this also works with releases that predate release(key).
+    bleKeyboard.releaseAll();
+    sendHeldKeys();
+  }
+
+  void releaseAll() override {
+    if (bleKeyboard.isConnected()) bleKeyboard.releaseAll();
+    clearHeld();
+  }
+
+  void print(const String &s) override {
+    if (!bleKeyboard.isConnected()) return;
+    for (size_t i = 0; i < s.length(); ++i) write((uint8_t)s[i]);
+  }
+
+  void write(uint8_t c) override {
+    if (!bleKeyboard.isConnected() || c == '\r') return;
+    uint8_t bleCode = 0;
+    uint8_t modifiers = 0;
+    if (!translateUsbKey(c, bleCode, modifiers) || bleCode == 0) return;
+
+    // Temporarily add this character to the current held-key report, then
+    // restore any DuckyScript HOLD keys exactly as they were.
+    bleKeyboard.releaseAll();
+    sendHeldKeys();
+    sendBleKey(bleCode, modifiers);
+    delay(25);
+    bleKeyboard.releaseAll();
+    sendHeldKeys();
+  }
+
+ private:
+  uint8_t heldOriginal[6] = {0, 0, 0, 0, 0, 0};
+  uint8_t heldBleCode[6] = {0, 0, 0, 0, 0, 0};
+  uint8_t heldModifiers[6] = {0, 0, 0, 0, 0, 0};
+  uint8_t heldCount = 0;
+
+  void clearHeld() {
+    for (uint8_t i = 0; i < 6; ++i) {
+      heldOriginal[i] = 0;
+      heldBleCode[i] = 0;
+      heldModifiers[i] = 0;
+    }
+    heldCount = 0;
+  }
+
+  void sendBleKey(uint8_t code, uint8_t modifiers) {
+    // Use the one-argument press() API for compatibility with the installed
+    // library version. HID modifier usages are 0xE0..0xE7.
+    if (modifiers & 0x01) bleKeyboard.press((uint8_t)0xE0); // Left Ctrl
+    if (modifiers & 0x02) bleKeyboard.press((uint8_t)0xE1); // Left Shift
+    if (modifiers & 0x04) bleKeyboard.press((uint8_t)0xE2); // Left Alt
+    if (modifiers & 0x08) bleKeyboard.press((uint8_t)0xE3); // Left GUI
+    if (modifiers & 0x10) bleKeyboard.press((uint8_t)0xE4); // Right Ctrl
+    if (modifiers & 0x20) bleKeyboard.press((uint8_t)0xE5); // Right Shift
+    if (modifiers & 0x40) bleKeyboard.press((uint8_t)0xE6); // Right Alt / AltGr
+    if (modifiers & 0x80) bleKeyboard.press((uint8_t)0xE7); // Right GUI
+    bleKeyboard.press(code);
+  }
+
+  void sendHeldKeys() {
+    for (uint8_t i = 0; i < heldCount; ++i)
+      sendBleKey(heldBleCode[i], heldModifiers[i]);
+  }
+
+  bool translateUsbKey(uint8_t code, uint8_t &bleCode, uint8_t &modifiers) {
+    bleCode = 0;
+    modifiers = 0;
+
+    // Modifier usages in the USB library are encoded 0x80..0x87; BLE HID
+    // uses the actual Keyboard/Keypad page modifier usages 0xE0..0xE7.
+    if (code >= 0x80 && code <= 0x87) {
+      bleCode = (uint8_t)(0xE0 + (code - 0x80));
+      return true;
+    }
+
+    // Use the exact same ASCII-to-HID table as the USB sink. The ESP32
+    // KeyboardLayout_* tables encode Shift in bit 7 and AltGr in bit 6.
+    // This avoids a second, independently configured BLE layout drifting.
+    if (code >= 0x20 && code <= 0x7E) {
+      uint8_t mapped = KEYBOARD_LAYOUT[code];
+      if (mapped & 0x80) { modifiers |= 0x02; mapped &= (uint8_t)~0x80; }
+      if (mapped & 0x40) { modifiers |= 0x40; mapped &= (uint8_t)~0x40; }
+      // ESP32's ISO-layout tables encode the extra ISO key as 0x32; the
+      // actual HID Usage ID for that physical key is 0x64.
+      if (mapped == 0x32) mapped = 0x64;
+      bleCode = mapped;
+      return bleCode != 0;
+    }
+
+    // USB Keyboard.write() also accepts the common control characters.
+    if (code == '\n') { bleCode = 0x28; return true; }
+    if (code == '\t') { bleCode = 0x2B; return true; }
+    if (code == 0x08)  { bleCode = 0x2A; return true; }
+    if (code == 0x1B)  { bleCode = 0x29; return true; }
+
+    // ESP32 USBHIDKeyboard special-key codes -> standard HID usages.
+    switch (code) {
+      case 0xB0: bleCode = 0x28; return true; // Enter
+      case 0xB1: bleCode = 0x29; return true; // Escape
+      case 0xB2: bleCode = 0x2A; return true; // Backspace
+      case 0xB3: bleCode = 0x2B; return true; // Tab
+      case 0xC1: bleCode = 0x39; return true; // Caps Lock
+      case 0xC2: bleCode = 0x3A; return true; // F1
+      case 0xC3: bleCode = 0x3B; return true; // F2
+      case 0xC4: bleCode = 0x3C; return true; // F3
+      case 0xC5: bleCode = 0x3D; return true; // F4
+      case 0xC6: bleCode = 0x3E; return true; // F5
+      case 0xC7: bleCode = 0x3F; return true; // F6
+      case 0xC8: bleCode = 0x40; return true; // F7
+      case 0xC9: bleCode = 0x41; return true; // F8
+      case 0xCA: bleCode = 0x42; return true; // F9
+      case 0xCB: bleCode = 0x43; return true; // F10
+      case 0xCC: bleCode = 0x44; return true; // F11
+      case 0xCD: bleCode = 0x45; return true; // F12
+      case 0xD1: bleCode = 0x49; return true; // Insert
+      case 0xD2: bleCode = 0x4A; return true; // Home
+      case 0xD3: bleCode = 0x4B; return true; // Page Up
+      case 0xD4: bleCode = 0x4C; return true; // Delete
+      case 0xD5: bleCode = 0x4D; return true; // End
+      case 0xD6: bleCode = 0x4E; return true; // Page Down
+      case 0xD7: bleCode = 0x4F; return true; // Right Arrow
+      case 0xD8: bleCode = 0x50; return true; // Left Arrow
+      case 0xD9: bleCode = 0x51; return true; // Down Arrow
+      case 0xDA: bleCode = 0x52; return true; // Up Arrow
+      case 0xCE: bleCode = 0x46; return true; // Print Screen
+      case 0xCF: bleCode = 0x47; return true; // Scroll Lock
+      case 0xD0: bleCode = 0x48; return true; // Pause
+      default: return false;
+    }
+  }
+};
+#endif
+
+UsbKeySink usbSink;
+#if ENABLE_BLE_KEYBOARD
+BleKeySink bleSink;
+bool bleStarted = false;
+#endif
+
+KeySink &currentSink() {
+#if ENABLE_BLE_KEYBOARD
+  return activeTransport == Transport::BLE ? (KeySink&)bleSink : (KeySink&)usbSink;
+#else
+  return usbSink;
+#endif
+}
+
+// The interpreter holds one stable reference; this router resolves the active
+// sink for every operation, so runtime transport selection is respected.
+class RouterSink : public KeySink {
+ public:
+  void press(uint8_t k) override        { currentSink().press(k); }
+  void release(uint8_t k) override      { currentSink().release(k); }
+  void releaseAll() override           { currentSink().releaseAll(); }
+  void print(const String &s) override { currentSink().print(s); }
+  void write(uint8_t c) override       { currentSink().write(c); }
+};
+RouterSink routerSink;
+DuckyScript ducky(routerSink);
 
 #if LED_PIN >= 0
 Adafruit_NeoPixel pixel(1, LED_PIN, NEO_GRB + NEO_KHZ800);
@@ -102,6 +400,12 @@ String sanitizeName(const String &nameIn) {
   return "/" + name;
 }
 
+// These files are firmware metadata, not user payloads. Keep them out of all
+// script-management endpoints even though they live in the same filesystem.
+bool isInternalStoragePath(const String &path) {
+  return path == "/.initialized" || path == "/.transport";
+}
+
 // Writes the built-in demo scripts (see default_scripts.h) the very first
 // time storage comes up blank, guarded by a marker file so it only ever
 // happens once - editing or deleting a demo later is never undone by a
@@ -134,9 +438,11 @@ void listPayloads(WebServer &srv) {
   while (f) {
     String n = String(f.name());
     if (!f.isDirectory()) {
+      if (n.startsWith("/")) n.remove(0, 1);
+      // Dot-prefixed files are internal/system metadata, never scripts.
+      if (n.startsWith(".")) { f = root.openNextFile(); continue; }
       if (!first) json += ",";
       first = false;
-      if (n.startsWith("/")) n.remove(0, 1);
       json += "\"" + n + "\"";
     }
     f = root.openNextFile();
@@ -149,6 +455,10 @@ void listPayloads(WebServer &srv) {
 // Web route handlers
 // ---------------------------------------------------------------------------
 void handleRoot() {
+  // The control panel is embedded in firmware; prevent browsers from keeping
+  // an older page whose transport buttons may use obsolete status logic.
+  server.sendHeader("Cache-Control", "no-store, no-cache, must-revalidate, max-age=0");
+  server.sendHeader("Pragma", "no-cache");
   server.send_P(200, "text/html", INDEX_HTML);
 }
 
@@ -159,6 +469,7 @@ void handleApiList() {
 void handleApiLoad() {
   if (!server.hasArg("name")) { server.send(400, "text/plain", "missing name"); return; }
   String path = sanitizeName(server.arg("name"));
+  if (isInternalStoragePath(path)) { server.send(403, "text/plain", "reserved system file"); return; }
   if (!FS_IMPL.exists(path)) { server.send(404, "text/plain", "not found"); return; }
   File f = FS_IMPL.open(path, "r");
   String content = f.readString();
@@ -169,6 +480,7 @@ void handleApiLoad() {
 void handleApiDownload() {
   if (!server.hasArg("name")) { server.send(400, "text/plain", "missing name"); return; }
   String path = sanitizeName(server.arg("name"));
+  if (isInternalStoragePath(path)) { server.send(403, "text/plain", "reserved system file"); return; }
   if (!FS_IMPL.exists(path)) { server.send(404, "text/plain", "not found"); return; }
   File f = FS_IMPL.open(path, "r");
   String fileNameOnly = path;
@@ -183,6 +495,7 @@ void handleApiDownload() {
 void handleApiSave() {
   if (!server.hasArg("name")) { server.send(400, "text/plain", "missing name"); return; }
   String path = sanitizeName(server.arg("name"));
+  if (isInternalStoragePath(path)) { server.send(403, "text/plain", "reserved system file"); return; }
   String body = server.arg("plain");
   if (body.length() > MAX_PAYLOAD_BYTES) {
     server.send(413, "text/plain", "payload too large");
@@ -198,13 +511,14 @@ void handleApiSave() {
 void handleApiDelete() {
   if (!server.hasArg("name")) { server.send(400, "text/plain", "missing name"); return; }
   String path = sanitizeName(server.arg("name"));
+  if (isInternalStoragePath(path)) { server.send(403, "text/plain", "reserved system file"); return; }
   FS_IMPL.remove(path);
   server.send(200, "text/plain", "ok");
 }
 
 void handleApiArm() {
 #if ARM_BUTTON_PIN >= 0
-  if (ducky.state() == DuckyState::RUNNING) {
+  if (duckyTaskHandle != nullptr) {
     server.send(409, "text/plain", "cannot arm while a script is running");
     return;
   }
@@ -218,7 +532,7 @@ void handleApiArm() {
 }
 
 void handleApiDisarm() {
-  if (ducky.state() == DuckyState::RUNNING) {
+  if (duckyTaskHandle != nullptr) {
     server.send(409, "text/plain", "cannot disarm while a script is running");
     return;
   }
@@ -256,7 +570,7 @@ void handleApiRun() {
   }
 #endif
 
-  if (ducky.state() == DuckyState::RUNNING) {
+  if (duckyTaskHandle != nullptr) {
     server.send(409, "text/plain", "a script is already running - stop it first");
     return;
   }
@@ -279,7 +593,7 @@ void handleApiRun() {
 }
 
 void handleApiStop() {
-  if (ducky.state() != DuckyState::RUNNING) {
+  if (duckyTaskHandle == nullptr) {
     server.send(409, "text/plain", "no script is running");
     return;
   }
@@ -300,22 +614,104 @@ void handleApiWifiHidden() {
   server.send(200, "text/plain", apHidden ? "hidden" : "visible");
 }
 
+void loadTransport() {
+  activeTransport = Transport::USB;
+  if (!FS_IMPL.exists(TRANSPORT_FILE)) return;
+  File f = FS_IMPL.open(TRANSPORT_FILE, "r");
+  if (!f) return;
+  String value = f.readString();
+  f.close();
+  value.trim();
+#if ENABLE_BLE_KEYBOARD
+  if (value.equalsIgnoreCase("ble")) activeTransport = Transport::BLE;
+#endif
+}
+
+bool saveTransport() {
+  File f = FS_IMPL.open(TRANSPORT_FILE, "w");
+  if (!f) {
+    Serial.println("Could not persist keyboard transport");
+    return false;
+  }
+  size_t written = f.print(activeTransport == Transport::BLE ? "ble" : "usb");
+  f.close();
+  return written > 0;
+}
+
+void handleApiTransport() {
+#if !ENABLE_BLE_KEYBOARD
+  server.send(409, "text/plain", "BLE keyboard disabled in config.h");
+  return;
+#else
+  if (duckyTaskHandle != nullptr) {
+    server.send(409, "text/plain", "cannot switch transport while a script is running");
+    return;
+  }
+  String type = server.hasArg("type") ? server.arg("type") : String("");
+  type.toLowerCase();
+  if (type != "usb" && type != "ble") {
+    server.send(400, "text/plain", "type must be 'usb' or 'ble'");
+    return;
+  }
+
+  // Clear reports before changing destination. USB mode also stops BLE
+  // advertising and disconnects an existing Bluetooth host completely.
+  usbSink.releaseAll();
+  bleSink.releaseAll();
+  Transport previousTransport = activeTransport;
+  Transport requestedTransport = type == "ble" ? Transport::BLE : Transport::USB;
+
+  if (requestedTransport == Transport::BLE) {
+    if (!bleStarted) {
+      bleKeyboard.begin();
+      bleStarted = true;
+    }
+  } else if (bleStarted) {
+    bleKeyboard.end();
+    bleStarted = false;
+  }
+
+  activeTransport = requestedTransport;
+  if (!saveTransport()) {
+    // Restore the previous radio state as well as the persisted selection.
+    if (previousTransport == Transport::BLE && !bleStarted) {
+      bleKeyboard.begin();
+      bleStarted = true;
+    } else if (previousTransport == Transport::USB && bleStarted) {
+      bleKeyboard.end();
+      bleStarted = false;
+    }
+    activeTransport = previousTransport;
+    server.send(500, "text/plain", "could not persist keyboard transport");
+    return;
+  }
+  server.send(200, "text/plain", activeTransport == Transport::BLE ? "ble" : "usb");
+#endif
+}
+
 void handleApiStatus() {
+  server.sendHeader("Cache-Control", "no-store");
+  const bool scriptRunning = duckyTaskHandle != nullptr;
   const char *stateName = "idle";
-  switch (ducky.state()) {
-    case DuckyState::RUNNING: stateName = "running"; break;
+  if (scriptRunning) stateName = "running";
+  else switch (ducky.state()) {
+    // A stale interpreter state must not lock the transport selector after
+    // its execution task has ended.
+    case DuckyState::RUNNING: stateName = armed ? "armed" : "ready"; break;
     case DuckyState::DONE:    stateName = armed ? "armed" : "ready"; break;
     case DuckyState::ERROR:   stateName = "error";   break;
     case DuckyState::STOPPED: stateName = "stopped"; break;
     default:                  stateName = armed ? "armed" : "ready";
   }
   uint32_t fsFree = (uint32_t)(FS_IMPL.totalBytes() - FS_IMPL.usedBytes());
-  String json = String("{\"state\":\"") + stateName + "\",\"armed\":" + (armed ? "true" : "false") +
+  String json = String("{\"state\":\"") + stateName + "\",\"running\":" + (scriptRunning ? "true" : "false") +
+                ",\"armed\":" + (armed ? "true" : "false") +
                 ",\"armSource\":\"" + armSource + "\",\"ssid\":\"" + AP_SSID + "\",\"apHidden\":" +
                 (apHidden ? "true" : "false") + ",\"ip\":\"" + WiFi.softAPIP().toString() +
                 "\",\"uptime\":" + String((uint32_t)(millis() / 1000)) + ",\"fsFree\":" + String(fsFree) +
                 ",\"runningScript\":\"" + runningScriptName + "\",\"currentLine\":" + String(ducky.currentLine()) +
-                ",\"totalLines\":" + String(ducky.totalLines()) + "}";
+                ",\"totalLines\":" + String(ducky.totalLines()) +
+                ",\"transport\":\"" + (activeTransport == Transport::BLE ? "ble" : "usb") + "\"}";
   server.send(200, "application/json", json);
 }
 
@@ -360,6 +756,16 @@ void setup() {
   }
 #endif
   seedDefaultScripts();
+  loadTransport();
+
+#if ENABLE_BLE_KEYBOARD
+  // BLE is intentionally not started in USB mode. This keeps the Bluetooth
+  // keyboard endpoint invisible and frees the radio until BLE is selected.
+  if (activeTransport == Transport::BLE) {
+    bleKeyboard.begin();
+    bleStarted = true;
+  }
+#endif
 
   // --- WiFi access point ---
   WiFi.mode(WIFI_AP);
@@ -380,6 +786,7 @@ void setup() {
   server.on("/api/disarm", HTTP_POST, handleApiDisarm);
   server.on("/api/wifi/hidden", HTTP_POST, handleApiWifiHidden);
   server.on("/api/status", HTTP_GET, handleApiStatus);
+  server.on("/api/transport", HTTP_POST, handleApiTransport);
   server.begin();
 
   updateLedFromState();
@@ -402,3 +809,4 @@ void loop() {
   }
 #endif
 }
+

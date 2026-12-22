@@ -1,11 +1,10 @@
 #pragma once
 // -----------------------------------------------------------------------------
 // A small interpreter for a subset of the well-known "DuckyScript" command set.
-// Turns a plain-text script into USB HID keystrokes via a USBHIDKeyboard
-// instance. Designed to be easy to read and extend rather than exhaustive.
+// Turns a plain-text script into keystrokes through a transport-agnostic
+// sink. Designed to be easy to read and extend rather than exhaustive.
 // -----------------------------------------------------------------------------
 #include <Arduino.h>
-#include <USBHIDKeyboard.h>
 #include <vector>
 
 enum class DuckyState {
@@ -16,9 +15,21 @@ enum class DuckyState {
   STOPPED   // run() was cancelled mid-script via the abort flag (see setAbortFlag)
 };
 
+// Transport-agnostic keystroke interface. Concrete USB and BLE implementations
+// are provided by the main firmware sketch.
+class KeySink {
+ public:
+  virtual ~KeySink() {}
+  virtual void press(uint8_t k) = 0;
+  virtual void release(uint8_t k) = 0;
+  virtual void releaseAll() = 0;
+  virtual void print(const String &s) = 0;
+  virtual void write(uint8_t c) = 0;
+};
+
 class DuckyScript {
  public:
-  explicit DuckyScript(USBHIDKeyboard &kbd) : _kbd(kbd) {}
+  explicit DuckyScript(KeySink &sink) : _sink(sink) {}
 
   // Points run() at a flag it should poll to cancel mid-script. Typically
   // wired to a single global set by an HTTP "stop" handler running in
@@ -38,7 +49,7 @@ class DuckyScript {
   int totalLines() const { return _totalLines; }
 
  private:
-  USBHIDKeyboard &_kbd;
+  KeySink &_sink;
   DuckyState _state = DuckyState::IDLE;
   String _lastError;
   uint32_t _defaultDelayMs = 0;   // DEFAULT_DELAY: pause after every command

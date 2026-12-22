@@ -1,4 +1,5 @@
 #include "duckyscript.h"
+#include <USBHIDKeyboard.h>  // Provides the ESP32 USB HID keycode constants used below.
 #include "config.h"   // for DEFAULT_KEY_DELAY_MS
 
 // --- helpers -----------------------------------------------------------
@@ -79,11 +80,11 @@ void DuckyScript::interruptibleDelay(uint32_t ms) {
 
 void DuckyScript::pressCombo(const std::vector<int> &modifiers, int key) {
   for (int m : modifiers) {
-    if (m > 0) _kbd.press(m);
+    if (m > 0) _sink.press(m);
   }
-  if (key > 0) _kbd.press(key);
+  if (key > 0) _sink.press(key);
   delay(20);
-  _kbd.releaseAll();
+  _sink.releaseAll();
 }
 
 // Shared handler for GUI/WINDOWS, CTRL/CONTROL, ALT and SHIFT. Supports any
@@ -137,12 +138,12 @@ bool DuckyScript::execModifierCombo(const String &firstCmd, const String &argIn)
 // whole-string print() path (no per-character delay).
 void DuckyScript::typeString(const String &text) {
   if (_stringDelayMs == 0) {
-    _kbd.print(text);
+    _sink.print(text);
     return;
   }
   for (size_t i = 0; i < text.length(); i++) {
     if (aborted()) return;
-    _kbd.write((uint8_t) text[i]);  // press() + release() for one character
+    _sink.write((uint8_t) text[i]);  // press() + release() for one character
     interruptibleDelay(_stringDelayMs);
   }
 }
@@ -174,9 +175,9 @@ bool DuckyScript::execCommand(const String &cmdIn, const String &argIn) {
   }
   if (cmd == "STRINGLN") {
     typeString(arg);
-    _kbd.press(KEY_RETURN);
+    _sink.press(KEY_RETURN);
     delay(10);
-    _kbd.releaseAll();
+    _sink.releaseAll();
     if (_defaultDelayMs) delay(_defaultDelayMs);
     return true;
   }
@@ -221,7 +222,7 @@ bool DuckyScript::execCommand(const String &cmdIn, const String &argIn) {
   // Anything still held is released automatically when the script ends
   // (run() always calls releaseAll()), so a forgotten RELEASE can't leave
   // the target's keyboard stuck.
-  // Caveat: USBHIDKeyboard::print()/write() manage Shift per character for
+  // The active KeySink's print()/write() methods manage Shift per character for
   // any text that itself needs it (an uppercase letter, a symbol). Typing
   // such a character under a manual HOLD SHIFT releases Shift again right
   // after that one character - so HOLD SHIFT only behaves as expected for
@@ -237,8 +238,8 @@ bool DuckyScript::execCommand(const String &cmdIn, const String &argIn) {
       _lastError = "Unknown key for " + cmd + ": " + arg;
       return false;
     }
-    if (cmd == "HOLD") _kbd.press(k);
-    else               _kbd.release(k);
+    if (cmd == "HOLD") _sink.press(k);
+    else               _sink.release(k);
     return true;
   }
 
@@ -308,7 +309,7 @@ bool DuckyScript::run(const String &script) {
     // waiting out whatever the script is currently doing.
     if (aborted()) {
       _state = DuckyState::STOPPED;
-      _kbd.releaseAll();
+      _sink.releaseAll();
       return false;
     }
 
@@ -328,7 +329,7 @@ bool DuckyScript::run(const String &script) {
     } else if (upperTrimmed == "REM_BLOCK") {
       inRemBlock = true;
     } else if (!execLine(line)) {
-      _kbd.releaseAll();
+      _sink.releaseAll();
       // A command (e.g. REPEAT) can also fail because it was aborted
       // mid-way, not because of a real syntax/parse error.
       _state = aborted() ? DuckyState::STOPPED : DuckyState::ERROR;
@@ -339,7 +340,7 @@ bool DuckyScript::run(const String &script) {
     start = nl + 1;
   }
 
-  _kbd.releaseAll();
+  _sink.releaseAll();
   _state = DuckyState::DONE;
   return true;
 }
