@@ -43,7 +43,7 @@ automation only.**
 | **DuckyScript-style interpreter** | A small on-device parser understands a subset of the well-known DuckyScript command set (`STRING`, `DELAY`, `GUI`, `CTRL`, `ALT`, `ENTER`, arrow keys, `REPEAT`, etc). |
 | **WiFi control panel** | On boot the board starts its own WiFi access point and a small web UI (no app, no internet needed) for uploading, editing, selecting, and triggering payload scripts. |
 | **Persistent payload storage** | Scripts are stored in onboard flash (LittleFS) or optionally on an SD card, as plain `.txt` files. A small library of benign demo scripts is written automatically the first time storage comes up blank - no separate filesystem-image upload needed (see `default_scripts.h`). |
-| **Status LED** | A single addressable WS2812 LED shows state (idle / armed / running / error) in different colors. |
+| **Status LED** | A single addressable WS2812 LED shows state (idle / armed / running / error) in different colors. It can be disabled from Settings and the choice persists across reboots. Switching to USB HID briefly pulses magenta; switching to Bluetooth HID briefly pulses orange. |
 | **Optional arm switch** | A physical button (recommended) must be pressed before any payload executes, as a safety interlock against accidental/unauthorized triggering. |
 | **Stoppable, non-blocking execution** | Scripts run on their own task, so the web UI stays responsive mid-script: it shows the running script and current line live, and a **Stop** button cancels it within a line or two. |
 | **Hideable WiFi network** | The control-panel SSID can be hidden from normal WiFi scans, toggleable from the Device card or at compile time in `config.h`. |
@@ -79,6 +79,9 @@ See [`docs/WIRING.md`](docs/WIRING.md) for pinout and wiring notes.
    - Set `ARM_BUTTON_PIN`, `LED_PIN`, and `USE_SD` to match your wiring.
    - Set `AP_HIDDEN_DEFAULT` to `true` if you want the network name hidden from WiFi scans
      by default (this can also be toggled later from the web panel).
+   - The status LED can be switched off at runtime in **Settings → Status LED**; this is
+     stored on the device and survives reboots. To remove LED support at compile time, set
+     `LED_PIN` to `-1`.
 6. Flash it. The first boot on blank storage writes a small library of demo scripts
    (`default_scripts.h`) so there's something to try immediately - no separate filesystem-image
    upload step required. Editing or deleting them later is never undone by a reboot or reflash.
@@ -92,7 +95,8 @@ See [`docs/WIRING.md`](docs/WIRING.md) for pinout and wiring notes.
    physical switch or the **Arm from web** control. Arming remains latched across script runs
    until you explicitly select **Disarm** in the web panel.
 5. Watch the status LED: green = ready/disarmed, pulsing blue = running, red = error,
-   yellow = armed. The running pulse is maintained by a separate LED task.
+   yellow = armed. A transport change pulses magenta for USB HID or orange for Bluetooth HID
+   for one second. The LED can be disabled from Settings; its setting persists across reboots.
 6. While a script is running, a "Running now" card appears showing the script name, the
    current line out of the total, and a progress bar - live, updated a few times a second.
    A **Stop** button there (and in place of Run on the Scripts tab) cancels the script within

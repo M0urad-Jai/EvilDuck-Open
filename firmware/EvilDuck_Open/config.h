@@ -14,7 +14,8 @@
 // Toggleable at runtime too, from the Device card in the web control panel.
 #define AP_HIDDEN_DEFAULT false
 
-// ---- Status LED (WS2812 / NeoPixel), set LED_PIN to -1 to disable ----
+// ---- Status LED (WS2812 / NeoPixel), also toggleable from the web Settings ----
+// Set LED_PIN to -1 to compile out LED support entirely.
 #define LED_PIN         48
 #define LED_BRIGHTNESS  40   // 0-255, keep modest so it isn't blinding
 

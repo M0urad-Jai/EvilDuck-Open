@@ -119,6 +119,7 @@ WebServer        server(80);  // web server port
 // ---- Runtime keyboard transport selection ----
 enum class Transport : uint8_t { USB = 0, BLE = 1 };
 static const char *TRANSPORT_FILE = "/.transport";
+static const char *LED_SETTING_FILE = "/.led-enabled";
 Transport activeTransport = Transport::USB;
 
 class UsbKeySink : public KeySink {
@@ -340,6 +341,9 @@ volatile uint8_t ledMode = 0; // 0 ready, 1 running, 2 error, 3 armed
 bool     lastButtonReading = HIGH;
 uint32_t lastButtonChangeMs = 0;
 bool     apHidden = AP_HIDDEN_DEFAULT;
+volatile bool ledEnabled = true;
+volatile uint8_t ledPulseColor = 0; // 0 none, 1 magenta (USB), 2 orange (BLE)
+volatile uint32_t ledPulseStartedMs = 0;
 
 // --- Script execution task ---
 // The interpreter runs in its own FreeRTOS task instead of blocking inside
@@ -356,6 +360,7 @@ TaskHandle_t  duckyTaskHandle = nullptr;
 // ---------------------------------------------------------------------------
 void updateLedFromState() {
 #if LED_PIN >= 0
+  if (!ledEnabled) return;
   if (ducky.state() == DuckyState::RUNNING)      ledMode = 1;
   else if (ducky.state() == DuckyState::ERROR)   ledMode = 2;
   else if (armed)                                ledMode = 3;
@@ -368,7 +373,23 @@ void ledTask(void *parameter) {
   uint16_t phase = 0;
   for (;;) {
     uint8_t r = 0, g = 0, b = 0;
-    switch (ledMode) {
+    if (!ledEnabled) {
+      pixel.setPixelColor(0, 0);
+      pixel.show();
+      vTaskDelay(pdMS_TO_TICKS(20));
+      continue;
+    }
+    const uint32_t now = millis();
+    const uint8_t pulse = ledPulseColor;
+    if (pulse != 0 && (uint32_t)(now - ledPulseStartedMs) < 1000U) {
+      const float phase = (float)(now - ledPulseStartedMs) * 0.0062831853f;
+      const float wave = (1.0f - cosf(phase)) * 0.5f;
+      const uint8_t level = (uint8_t)(12 + wave * 220);
+      if (pulse == 1) { r = level; b = (uint8_t)(level * 0.86f); } // USB: magenta
+      else { r = level; g = (uint8_t)(level * 0.34f); }          // BLE: orange
+    } else {
+      if (pulse != 0) ledPulseColor = 0;
+      switch (ledMode) {
       case 1: { // pulsing blue while a script is running
         phase = (phase + 7) % 360;
         float wave = (1.0f - cosf(phase * 0.0174533f)) * 0.5f;
@@ -378,6 +399,7 @@ void ledTask(void *parameter) {
       case 2: r = 220; break;             // red = error
       case 3: r = 220; g = 145; break;    // yellow = armed
       default: g = 190; break;            // green = ready
+      }
     }
     pixel.setPixelColor(0, pixel.Color(r, g, b));
     pixel.show();
@@ -403,7 +425,7 @@ String sanitizeName(const String &nameIn) {
 // These files are firmware metadata, not user payloads. Keep them out of all
 // script-management endpoints even though they live in the same filesystem.
 bool isInternalStoragePath(const String &path) {
-  return path == "/.initialized" || path == "/.transport";
+  return path == "/.initialized" || path == TRANSPORT_FILE || path == LED_SETTING_FILE;
 }
 
 // Writes the built-in demo scripts (see default_scripts.h) the very first
@@ -601,6 +623,46 @@ void handleApiStop() {
   server.send(200, "text/plain", "stopping");
 }
 
+void loadLedSetting() {
+  ledEnabled = true;
+  if (!FS_IMPL.exists(LED_SETTING_FILE)) return;
+  File f = FS_IMPL.open(LED_SETTING_FILE, "r");
+  if (!f) return;
+  String value = f.readString();
+  f.close();
+  value.trim();
+  ledEnabled = !value.equalsIgnoreCase("off") && value != "0" && !value.equalsIgnoreCase("false");
+}
+
+bool saveLedSetting() {
+  File f = FS_IMPL.open(LED_SETTING_FILE, "w");
+  if (!f) return false;
+  size_t written = f.print(ledEnabled ? "on" : "off");
+  f.close();
+  return written > 0;
+}
+
+void handleApiLed() {
+  if (!server.hasArg("enabled")) { server.send(400, "text/plain", "missing enabled"); return; }
+  String value = server.arg("enabled");
+  bool requested = value == "1" || value.equalsIgnoreCase("true") || value.equalsIgnoreCase("on");
+  bool previous = ledEnabled;
+  ledEnabled = requested;
+  if (!saveLedSetting()) {
+    ledEnabled = previous;
+    server.send(500, "text/plain", "could not save LED setting");
+    return;
+  }
+#if LED_PIN >= 0
+  if (!ledEnabled) {
+    ledPulseColor = 0;
+  } else {
+    updateLedFromState();
+  }
+#endif
+  server.send(200, "text/plain", ledEnabled ? "on" : "off");
+}
+
 void handleApiWifiHidden() {
   if (!server.hasArg("hidden")) { server.send(400, "text/plain", "missing hidden"); return; }
   String v = server.arg("hidden");
@@ -685,6 +747,12 @@ void handleApiTransport() {
     server.send(500, "text/plain", "could not persist keyboard transport");
     return;
   }
+#if LED_PIN >= 0
+  if (previousTransport != activeTransport && ledEnabled) {
+    ledPulseColor = activeTransport == Transport::BLE ? 2 : 1;
+    ledPulseStartedMs = millis();
+  }
+#endif
   server.send(200, "text/plain", activeTransport == Transport::BLE ? "ble" : "usb");
 #endif
 }
@@ -707,7 +775,7 @@ void handleApiStatus() {
   String json = String("{\"state\":\"") + stateName + "\",\"running\":" + (scriptRunning ? "true" : "false") +
                 ",\"armed\":" + (armed ? "true" : "false") +
                 ",\"armSource\":\"" + armSource + "\",\"ssid\":\"" + AP_SSID + "\",\"apHidden\":" +
-                (apHidden ? "true" : "false") + ",\"ip\":\"" + WiFi.softAPIP().toString() +
+                (apHidden ? "true" : "false") + ",\"ledEnabled\":" + (ledEnabled ? "true" : "false") + ",\"ip\":\"" + WiFi.softAPIP().toString() +
                 "\",\"uptime\":" + String((uint32_t)(millis() / 1000)) + ",\"fsFree\":" + String(fsFree) +
                 ",\"runningScript\":\"" + runningScriptName + "\",\"currentLine\":" + String(ducky.currentLine()) +
                 ",\"totalLines\":" + String(ducky.totalLines()) +
@@ -725,7 +793,6 @@ void setup() {
 #if LED_PIN >= 0
   pixel.begin();
   pixel.setBrightness(LED_BRIGHTNESS);
-  xTaskCreatePinnedToCore(ledTask, "EvilDuckLED", 2048, nullptr, 1, nullptr, 0);
 #endif
 
 #if ARM_BUTTON_PIN >= 0
@@ -757,6 +824,11 @@ void setup() {
 #endif
   seedDefaultScripts();
   loadTransport();
+  loadLedSetting();
+
+#if LED_PIN >= 0
+  xTaskCreatePinnedToCore(ledTask, "EvilDuckLED", 2048, nullptr, 1, nullptr, 0);
+#endif
 
 #if ENABLE_BLE_KEYBOARD
   // BLE is intentionally not started in USB mode. This keeps the Bluetooth
@@ -785,6 +857,7 @@ void setup() {
   server.on("/api/arm", HTTP_POST, handleApiArm);
   server.on("/api/disarm", HTTP_POST, handleApiDisarm);
   server.on("/api/wifi/hidden", HTTP_POST, handleApiWifiHidden);
+  server.on("/api/led", HTTP_POST, handleApiLed);
   server.on("/api/status", HTTP_GET, handleApiStatus);
   server.on("/api/transport", HTTP_POST, handleApiTransport);
   server.begin();

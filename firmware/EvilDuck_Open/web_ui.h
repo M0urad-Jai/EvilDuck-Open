@@ -63,6 +63,10 @@ dt{color:var(--mute)}dd{margin:0;overflow-wrap:anywhere}
 .btn{display:inline-flex;align-items:center;justify-content:center;border:1px solid var(--line);border-radius:8px;padding:8px 14px;background:var(--raised);font-weight:600;font-size:14px}
 .btn:hover:not(:disabled){border-color:#666}
 .btn.primary{background:var(--accent);border-color:var(--accent);color:#1a0b00}
+#tUsb.mode-active{border-color:#ff38d1;color:#ff8be8;background:#ff38d11a;box-shadow:inset 0 -3px 0 #ff38d1}
+#tBle.mode-active{border-color:#ff922e;color:#ffc078;background:#ff922e1a;box-shadow:inset 0 -3px 0 #ff922e}
+#cTransport.mode-usb{color:#ff8be8;border-color:#ff38d166}#cTransport.mode-usb i{background:#ff38d1}
+#cTransport.mode-ble{color:#ffc078;border-color:#ff922e66}#cTransport.mode-ble i{background:#ff922e}
 .btn.danger{color:var(--bad)}
 .btn.sm{padding:4px 10px;font-size:13px}
 .btn:disabled{opacity:.4;cursor:not-allowed}
@@ -74,11 +78,12 @@ input:focus,textarea:focus{border-color:var(--accent);outline:0}
 label{display:block;margin-bottom:12px}
 label>span{display:block;color:var(--mute);font-size:13px;margin-bottom:5px}
 .editor-wrap{position:relative;isolation:isolate;background:#111;border:1px solid var(--line);border-radius:8px;overflow:hidden}
-.editor-wrap textarea{position:relative;z-index:3;display:block;width:100%;min-height:320px;margin:0;padding:9px 11px;box-sizing:border-box;resize:vertical;border:0;border-radius:0;outline:0;background:transparent;color:transparent;caret-color:#f3f4f6;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:13px;font-weight:400;font-style:normal;line-height:20.8px;letter-spacing:normal;word-spacing:normal;text-indent:0;tab-size:2;white-space:pre;overflow-wrap:normal;word-break:normal;overflow:auto;scrollbar-color:#555 #111}
+.editor-wrap textarea{position:relative;z-index:3;display:block;width:100%;min-height:320px;margin:0;padding:9px 11px 9px 54px;box-sizing:border-box;resize:vertical;border:0;border-radius:0;outline:0;background:transparent;color:transparent;caret-color:#f3f4f6;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:13px;font-weight:400;font-style:normal;line-height:20.8px;letter-spacing:normal;word-spacing:normal;text-indent:0;tab-size:2;white-space:pre;overflow-wrap:normal;word-break:normal;overflow:auto;scrollbar-color:#555 #111}
 .editor-wrap textarea::selection{background:#526b9a88;color:transparent}
-#syntaxLayer{position:absolute;z-index:1;inset:0;box-sizing:border-box;margin:0;padding:9px 11px;overflow:hidden;pointer-events:none;white-space:pre;overflow-wrap:normal;word-break:normal;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:13px;font-weight:400;font-style:normal;line-height:20.8px;letter-spacing:normal;word-spacing:normal;text-indent:0;tab-size:2;color:#d7dae0}
-#syntaxLayer .tok-cmd{color:#ffb86c;font-weight:700}#syntaxLayer .tok-comment{color:#7f9b83;font-style:italic}#syntaxLayer .tok-key{color:#8be9fd}#syntaxLayer .tok-string{color:#f1fa8c}#syntaxLayer .tok-unknown{color:#ff6b6b;text-decoration:underline wavy #ff6b6b}
+#syntaxLayer{position:absolute;z-index:1;inset:0;box-sizing:border-box;margin:0;padding:9px 11px 9px 54px;overflow:hidden;pointer-events:none;white-space:pre;overflow-wrap:normal;word-break:normal;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:13px;font-weight:400;font-style:normal;line-height:20.8px;letter-spacing:normal;word-spacing:normal;text-indent:0;tab-size:2;color:#ffffff}
+#syntaxLayer .tok-cmd{color:#ffb86c;font-weight:700}#syntaxLayer .tok-comment{color:#7f9b83;font-style:italic}#syntaxLayer .tok-key{color:#8be9fd}#syntaxLayer .tok-string{color:#ffffff}#syntaxLayer .tok-duration{color:#bd93f9;font-weight:700}#syntaxLayer .tok-unknown{color:#ff6b6b;text-decoration:underline wavy #ff6b6b}
 #lineHighlight{display:none;position:absolute;z-index:0;left:0;right:0;top:9px;height:20.8px;background:#ff6a1f2b;border-left:3px solid var(--accent);pointer-events:none}
+#lineNumbers{position:absolute;z-index:2;left:0;top:0;bottom:0;width:42px;box-sizing:border-box;margin:0;padding:9px 7px 9px 0;overflow:hidden;border-right:1px solid #30343d;background:#151515;color:#687080;text-align:right;pointer-events:none;white-space:pre;font:400 13px/20.8px ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
 .switch{position:relative;display:inline-flex;flex:none;width:48px;height:28px}.switch input{position:absolute;opacity:0;width:1px;height:1px}.switch-track{position:absolute;inset:0;border-radius:99px;background:#484848;border:1px solid #666;transition:background .18s,border-color .18s;cursor:pointer}.switch-track:before{content:"";position:absolute;width:20px;height:20px;left:3px;top:3px;border-radius:50%;background:#eee;box-shadow:0 1px 3px #0008;transition:transform .18s}.switch input:checked+.switch-track{background:var(--accent);border-color:var(--accent)}.switch input:checked+.switch-track:before{transform:translateX(20px);background:#fff}.switch input:focus-visible+.switch-track{outline:2px solid var(--accent);outline-offset:3px}
 .run-progress{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin:8px 0 10px;padding:9px 11px;border:1px solid #ff6a1f66;border-radius:8px;background:#ff6a1f12;font-size:13px}
 .run-progress[hidden]{display:none!important}
@@ -142,7 +147,7 @@ footer{max-width:1100px;min-width:0;width:auto;margin:0 auto 0 204px;padding:0 2
 <div class="card s8">
 <div class="head"><h2>Editor</h2><span class="mute sm" id="edState">No file open</span></div>
 <label><span>File name</span><input class="mono" id="name" maxlength="32" placeholder="my-script.txt" autocomplete="off" spellcheck="false"></label>
-<label><span>Script</span><div class="editor-wrap"><div id="lineHighlight" aria-hidden="true"></div><pre id="syntaxLayer" aria-hidden="true"></pre><textarea id="body" wrap="off" aria-label="Script editor" spellcheck="false" autocapitalize="off" autocomplete="off" placeholder="REM Describe what this script does&#10;DEFAULT_DELAY 100&#10;STRING Hello"></textarea></div></label>
+<label><span>Script</span><div class="editor-wrap"><div id="lineHighlight" aria-hidden="true"></div><pre id="lineNumbers" aria-hidden="true">1</pre><pre id="syntaxLayer" aria-hidden="true"></pre><textarea id="body" wrap="off" aria-label="Script editor" spellcheck="false" autocapitalize="off" autocomplete="off" placeholder="REM Describe what this script does&#10;DEFAULT_DELAY 100&#10;STRING Hello"></textarea></div></label>
 <div class="run-progress" id="runProgress" hidden aria-live="polite"><span id="runProgressText">Waiting for execution telemetry…</span><span class="line-value" id="runProgressLine"></span></div>
 <div class="meta"><span id="lint" class="ok">No script open</span><span id="count" class="mute">0 / 16384 bytes</span></div>
 <div class="row"><button class="btn" id="newBtn" type="button">New</button><button class="btn" id="uploadBtn" type="button">Upload</button><input id="uploadInput" type="file" accept=".txt,text/plain" hidden><button class="btn" id="downloadBtn" type="button">Download</button><button class="btn primary" id="saveBtn" type="button">Save</button><button class="btn" id="runBtn" type="button" disabled>Run</button><button class="btn danger" id="stopBtn" type="button" hidden>Stop</button></div>
@@ -175,6 +180,14 @@ footer{max-width:1100px;min-width:0;width:auto;margin:0 auto 0 204px;padding:0 2
 <span class="switch"><input id="hideAp" type="checkbox" role="switch" aria-label="Hide access point"><span class="switch-track"></span></span>
 </label>
 <div class="row"><button class="btn primary" id="saveAp" type="button">Save</button><button class="btn" id="loadAp" type="button">Reload</button></div>
+</div>
+<div class="card s6">
+<h2>Status LED</h2>
+<label class="ap-toggle-row" style="display:flex;align-items:center;justify-content:space-between;gap:16px;margin:4px 0 0">
+<span style="display:block;margin:0;color:var(--text);font-size:14px">Enable ESP status LED<small class="mute sm" style="display:block;margin-top:3px">Turn off the onboard RGB LED completely. This setting is saved across reboots.</small></span>
+<span class="switch"><input id="ledEnabled" type="checkbox" role="switch" aria-label="Enable ESP status LED" checked><span class="switch-track"></span></span>
+</label>
+<p class="mute sm" id="ledHelp" style="margin:10px 0 0">Mode changes briefly pulse magenta for USB HID and orange for Bluetooth HID.</p>
 </div>
 <div class="card s6">
 <h2>Keyboard transport</h2>
@@ -269,9 +282,12 @@ function apply(s){
   $('vFree').textContent=s.fsFree!=null?fmtB(s.fsFree):'-';
   $('vUp').textContent=s.uptime!=null?fmtUp(s.uptime):'-';
   const transportLabel=s.transport==='ble'?'Bluetooth HID':s.transport==='usb'?'USB HID':'Unknown';
-  chip('cTransport',transportLabel,s.transport==='ble'?'info':s.transport==='usb'?'good':'');
-  $('tUsb').classList.toggle('primary',s.transport==='usb');
-  $('tBle').classList.toggle('primary',s.transport==='ble');
+  chip('cTransport',transportLabel,'');
+  $('cTransport').classList.toggle('mode-usb',s.transport==='usb');
+  $('cTransport').classList.toggle('mode-ble',s.transport==='ble');
+  $('tUsb').classList.toggle('mode-active',s.transport==='usb');
+  $('tBle').classList.toggle('mode-active',s.transport==='ble');
+  if (typeof s.ledEnabled === 'boolean') $('ledEnabled').checked=s.ledEnabled;
   // The status JSON does not include an "online" field. A successful
   // /api/status response is what establishes st.online in apply().
   $('tUsb').disabled=!st.online||st.running===true;
@@ -343,28 +359,40 @@ async function loadList(){
 const HIGHLIGHT_CMDS=new Set(['REM','REM_BLOCK','END_REM','DEFAULT_DELAY','DEFAULTDELAY','STRING_DELAY','STRINGDELAY','DELAY','STRING','STRINGLN','ENTER','TAB','ESC','ESCAPE','SPACE','BACKSPACE','DELETE','CAPSLOCK','UP','DOWN','LEFT','RIGHT','HOME','END','PAGEUP','PAGEDOWN','F1','F2','F3','F4','F5','F6','F7','F8','F9','F10','F11','F12','GUI','WINDOWS','CTRL','CONTROL','ALT','SHIFT','HOLD','RELEASE','REPEAT']);
 function escapeHtml(v){return v.replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
 function highlightScript(){
-  const editor=$('body'),layer=$('syntaxLayer');
-  if(!editor||!layer)return;
-  const scrollTop=editor.scrollTop,scrollLeft=editor.scrollLeft;
+  const editor=$('body'),layer=$('syntaxLayer'),numbers=$('lineNumbers');
+  if(!editor||!layer||!numbers)return;
+  const lines=editor.value.split('\n');
   let inBlock=false;
-  layer.innerHTML=editor.value.split('\n').map(raw=>{
-    const trimmed=raw.trim(),match=raw.match(/^(\s*)(\S+)?(.*)$/);
-    // Preserve spaces and tabs on blank lines: they occupy real columns in the textarea.
+  layer.innerHTML=lines.map(raw=>{
+    const trimmed=raw.trim();
     if(!trimmed)return escapeHtml(raw);
-    const indent=match[1]||'',word=match[2]||'',rest=match[3]||'',cmd=word.toUpperCase();
-    if(inBlock||cmd==='REM'||cmd==='REM_BLOCK'){
-      if(cmd==='END_REM')inBlock=false;
-      else if(cmd==='REM_BLOCK')inBlock=true;
+    const first=trimmed.split(/\s+/,1)[0].toUpperCase();
+    if(inBlock||first==='REM'||first==='REM_BLOCK'){
+      if(first==='END_REM')inBlock=false;
+      else if(first==='REM_BLOCK')inBlock=true;
       return '<span class="tok-comment">'+escapeHtml(raw)+'</span>';
     }
-    if(!word)return escapeHtml(raw);
-    const cls=HIGHLIGHT_CMDS.has(cmd)?'tok-cmd':'tok-unknown';
-    const coloredRest=escapeHtml(rest).replace(/("[^"\\]*(?:\\.[^"\\]*)*")/g,'<span class="tok-string">$1</span>');
-    return escapeHtml(indent)+'<span class="'+cls+'">'+escapeHtml(word)+'</span>'+coloredRest;
+    // Tokenize the entire line rather than just its first word. This allows
+    // chained commands (for example: DELAY 500 STRING Hello) to be colored.
+    const tokenRe=/"(?:[^"\\]|\\.)*"|\S+/g;
+    let out='',last=0,match,previousCommand='';
+    while((match=tokenRe.exec(raw))!==null){
+      const token=match[0],upper=token.toUpperCase(),before=raw.slice(last,match.index);
+      out+=escapeHtml(before);
+      let cls='';
+      if(token.startsWith('"')) cls='tok-string';
+      else if(previousCommand==='DELAY' && /^\d+$/.test(token)) cls='tok-duration';
+      else if(HIGHLIGHT_CMDS.has(upper)) cls='tok-cmd';
+      else if(match.index===raw.search(/\S/)) cls='tok-unknown';
+      out+=cls?'<span class="'+cls+'">'+escapeHtml(token)+'</span>':escapeHtml(token);
+      if(!token.startsWith('"')&&HIGHLIGHT_CMDS.has(upper)) previousCommand=upper;
+      else if(previousCommand==='DELAY'&&/^\d+$/.test(token)) previousCommand='';
+      else if(!token.startsWith('"')) previousCommand='';
+      last=match.index+token.length;
+    }
+    return out+escapeHtml(raw.slice(last));
   }).join('\n');
-  // Do not append a synthetic newline: the overlay must have exactly the same lines as the textarea.
-  layer.scrollTop=scrollTop;
-  layer.scrollLeft=scrollLeft;
+  numbers.textContent=lines.map((_,i)=>String(i+1)).join('\n');
   syncEditorViewport();
 }
 function syncEditorViewport(){
@@ -372,6 +400,7 @@ function syncEditorViewport(){
   if(!editor||!layer)return;
   layer.scrollTop=editor.scrollTop;
   layer.scrollLeft=editor.scrollLeft;
+  const numbers=$('lineNumbers');if(numbers)numbers.scrollTop=editor.scrollTop;
   positionLineHighlight();
 }
 /* ---- editor ---- */
@@ -492,6 +521,27 @@ async function loadAp(){
     log('Access point setting loaded: hide='+(d.apHidden?'on':'off'));
   }catch(e){toast('Could not read access point setting: '+e.message,true);log('AP load failed: '+e.message)}
 }
+async function loadLedSetting(){
+  try{
+    const d=JSON.parse(await api('/api/status',null,4000));
+    $('ledEnabled').checked=d.ledEnabled!==false;
+  }catch(e){toast('Could not read LED setting: '+e.message,true)}
+}
+async function saveLedSetting(){
+  const enabled=$('ledEnabled').checked;
+  try{
+    await api('/api/led?enabled='+(enabled?'1':'0'),{method:'POST'},5000);
+    toast(enabled?'Status LED enabled':'Status LED disabled');
+    log('Status LED '+(enabled?'enabled':'disabled'));
+    await poll();
+  }catch(e){
+    $('ledEnabled').checked=!enabled;
+    toast('Could not save LED setting: '+e.message,true);
+    log('LED setting failed: '+e.message);
+  }
+}
+$('ledEnabled').addEventListener('change',once(saveLedSetting));
+
 async function setTransport(type){
   try{
     const result=await api('/api/transport?type='+encodeURIComponent(type),{method:'POST'},5000);
